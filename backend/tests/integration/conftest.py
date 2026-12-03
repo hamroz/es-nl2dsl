@@ -24,9 +24,12 @@ def _wait_for_cluster(url: str, timeout_s: float = 240) -> None:
     deadline = time.monotonic() + timeout_s
     while time.monotonic() < deadline:
         try:
-            r = httpx.get(f"{url}/_cluster/health", auth=("elastic", ADMIN_PASSWORD), timeout=5)
+            auth = ("elastic", ADMIN_PASSWORD)
+            r = httpx.get(f"{url}/_cluster/health", auth=auth, timeout=5)
             if r.status_code == 200 and r.json().get("status") in ("yellow", "green"):
-                return
+                # The .security index initialises after the cluster turns yellow; wait for it.
+                if httpx.get(f"{url}/_security/role", auth=auth, timeout=5).status_code == 200:
+                    return
         except httpx.HTTPError:
             pass
         time.sleep(2)
