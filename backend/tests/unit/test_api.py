@@ -211,3 +211,52 @@ def test_app_factory_does_not_connect_at_creation() -> None:
     # Building the app creates no Elasticsearch client: that happens in the lifespan.
     app = create_app(settings())
     assert not hasattr(app.state, "pipeline")
+
+
+class _FakeES:
+    def __init__(self) -> None:
+        self.closed = False
+
+    async def close(self) -> None:
+        self.closed = True
+
+
+def _patch_lifespan(monkeypatch: pytest.MonkeyPatch) -> tuple[_FakeES, list[str], list[bool]]:
+    es = _FakeES()
+    roles: list[str] = []
+    aclosed: list[bool] = []
+
+    def fake_make_client(_s: Settings, role: str) -> _FakeES:
+        roles.append(role)
+        return es
+
+    async def fake_aclose() -> None:
+        aclosed.append(True)
+
+    monkeypatch.setattr("es_nl2dsl.api.app.make_client", fake_make_client)
+    monkeypatch.setattr("es_nl2dsl.api.app.aclose_clients", fake_aclose)
+    return es, roles, aclosed
+
+
+def test_lifespan_uses_reader_and_cleans_up(monkeypatch: pytest.MonkeyPatch) -> None:
+    es, roles, aclosed = _patch_lifespan(monkeypatch)
+    app = create_app(settings())
+    with TestClient(app) as c:
+        assert roles == ["reader"]
+        assert not es.closed and not aclosed
+        assert c.get("/health").status_code == 200
+        assert app.state.pipeline is not None and app.state.profile_cache is not None
+    assert es.closed
+    assert aclosed == [True]
+
+
+def test_lifespan_closes_es_if_construction_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    es, _, aclosed = _patch_lifespan(monkeypatch)
+
+    def boom(*_a: Any, **_k: Any) -> None:
+        raise RuntimeError("ctor failed")
+
+    monkeypatch.setattr("es_nl2dsl.api.app.Pipeline", boom)
+    with pytest.raises(RuntimeError, match="ctor failed"), TestClient(create_app(settings())):
+        pass
+    assert es.closed and aclosed == [True]

@@ -56,11 +56,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         es = make_client(cfg_settings, "reader")  # the API never uses the admin user
-        cache = ProfileCache(es)
-        app.state.settings = cfg_settings
-        app.state.profile_cache = cache
-        app.state.pipeline = Pipeline(es, cache, cfg_settings)
         try:
+            cache = ProfileCache(es)
+            app.state.settings = cfg_settings
+            app.state.profile_cache = cache
+            app.state.pipeline = Pipeline(es, cache, cfg_settings)
             yield
         finally:
             await es.close()
