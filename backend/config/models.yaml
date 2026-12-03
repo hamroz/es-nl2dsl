@@ -1,0 +1,8 @@
+# Model registry. `id` is the alias shown in the UI; `model` is the OpenRouter slug.
+# Provider names are OpenRouter provider_name values. Each entry pins one provider
+# (no fallbacks) so results are attributable to a single endpoint.
+models:
+  - id: deepseek
+    model: deepseek/deepseek-v4.1-flash-1017
+    provider_order: ["DeepInfra"]
+    quantizations: ["fp8"]

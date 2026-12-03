@@ -1,0 +1,72 @@
+{
+  "Show bot traffic on Friday morning": {
+    "reasoning": "Bot traffic maps to attack_type Bot. Friday morning in the capture's local time (UTC-3) is 06:00-12:00, which is 09:00-15:00 UTC on 2017-07-07.",
+    "abstain": false,
+    "abstain_reason": null,
+    "time_range": {
+      "gte": "2017-07-07T09:00:00Z",
+      "lte": "2017-07-07T15:00:00Z"
+    },
+    "where": {
+      "filter": [
+        {
+          "kind": "term",
+          "field": "attack_type",
+          "value": "Bot"
+        }
+      ],
+      "should": [],
+      "must_not": [],
+      "minimum_should_match": null
+    },
+    "size": 100,
+    "sort": [
+      {
+        "field": "@timestamp",
+        "order": "asc"
+      }
+    ],
+    "fields": null
+  },
+  "Show port scan flows": {
+    "reasoning": "Port scans map to attack_type; the value is written as 'Port Scan'.",
+    "abstain": false,
+    "abstain_reason": null,
+    "time_range": null,
+    "where": {
+      "filter": [
+        {
+          "kind": "term",
+          "field": "attack_type",
+          "value": "Port Scan"
+        }
+      ],
+      "should": [],
+      "must_not": [],
+      "minimum_should_match": null
+    },
+    "size": 100,
+    "sort": [
+      {
+        "field": "@timestamp",
+        "order": "desc"
+      }
+    ],
+    "fields": null
+  },
+  "What's the weather today?": {
+    "reasoning": "The question is not about network flow data.",
+    "abstain": true,
+    "abstain_reason": "This is not a question about the indexed network flows.",
+    "time_range": null,
+    "where": {
+      "filter": [],
+      "should": [],
+      "must_not": [],
+      "minimum_should_match": null
+    },
+    "size": null,
+    "sort": [],
+    "fields": null
+  }
+}
