@@ -1,4 +1,4 @@
-.PHONY: check test-integration openapi up down
+.PHONY: check test-integration openapi up down fixture
 
 check:
 	cd backend && uv run ruff check . && uv run ruff format --check . && uv run pyright && uv run pytest
@@ -14,3 +14,7 @@ up:
 
 down:
 	docker compose -f deploy/docker-compose.yml --env-file .env down
+
+# Load the ~3000-row synthetic fixture; refuses a non-empty cic-ids2017 index.
+fixture:
+	docker compose -f deploy/docker-compose.yml --env-file .env run --rm api es-nl2dsl ingest fixture

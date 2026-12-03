@@ -99,19 +99,58 @@ def cic(
     _run_ingest(csv_files, index)
 
 
+async def _doc_count(index: str) -> int:
+    """Documents in ``index`` (0 when it does not exist yet)."""
+    es = make_client(get_settings(), "admin")
+    try:
+        if not await es.indices.exists(index=index):
+            return 0
+        return int((await es.count(index=index))["count"])
+    finally:
+        await es.close()
+
+
+async def _delete_index(index: str) -> None:
+    es = make_client(get_settings(), "admin")
+    try:
+        await es.indices.delete(index=index, ignore_unavailable=True)
+    finally:
+        await es.close()
+
+
 @ingest_app.command()
 def fixture(
     regenerate: bool = typer.Option(False, help="Regenerate the synthetic CSV first."),
     no_ingest: bool = typer.Option(False, help="Skip Elasticsearch; only write the CSV."),
+    replace: bool = typer.Option(
+        False, help="Delete and recreate cic-ids2017 first (destroys existing data)."
+    ),
+    yes: bool = typer.Option(False, "--yes", help="Do not ask for confirmation with --replace."),
 ) -> None:
-    """Ingest the synthetic fixture into cic-ids2017."""
+    """Ingest the synthetic fixture into cic-ids2017 (refuses a non-empty index)."""
     setup_logging()
+    index = "cic-ids2017"
     path = resolve_data_dir() / "fixtures" / "cic_fixture.csv"
     if regenerate:
         generate_fixture(path)
         typer.echo(f"wrote {path}")
-    if not no_ingest:
-        _run_ingest([path], "cic-ids2017")
+    if no_ingest:
+        return
+    existing = asyncio.run(_doc_count(index))
+    if replace:
+        if existing > 0 and not yes:
+            typer.confirm(
+                f"Delete index {index} ({existing} documents) and load the fixture?", abort=True
+            )
+        asyncio.run(_delete_index(index))
+    elif existing > 0:
+        typer.echo(
+            f"error: Index {index} already has {existing} documents; refusing to mix fixture "
+            "rows into it. Use --replace to delete and recreate it (destroys existing data).",
+            err=True,
+        )
+        raise typer.Exit(code=2)
+    _run_ingest([path], index)
 
 
 async def _ask(question: str, index: str, model: str, size: int) -> GenerationResult:

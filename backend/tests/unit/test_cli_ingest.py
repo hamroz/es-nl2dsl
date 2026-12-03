@@ -81,3 +81,82 @@ def test_fixture_regenerate_no_ingest_needs_no_es_credentials(
     result = runner.invoke(app, ["ingest", "fixture", "--regenerate", "--no-ingest"])
     assert result.exit_code == 0, result.output
     assert (tmp_path / "fixtures" / "cic_fixture.csv").is_file()
+
+
+class StubIndexOps:
+    """Stands in for the Elasticsearch calls the fixture command makes around ingest."""
+
+    def __init__(self, count: int) -> None:
+        self.count = count
+        self.deleted: list[str] = []
+
+    async def doc_count(self, index: str) -> int:
+        return self.count
+
+    async def delete(self, index: str) -> None:
+        self.deleted.append(index)
+        self.count = 0
+
+
+def _stub_fixture_env(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, existing_docs: int
+) -> tuple[StubIngest, StubIndexOps]:
+    ingest = StubIngest(IngestStats(read=3, indexed=3))
+    ops = StubIndexOps(existing_docs)
+    monkeypatch.setattr(main, "_ingest", ingest)
+    monkeypatch.setattr(main, "_doc_count", ops.doc_count)
+    monkeypatch.setattr(main, "_delete_index", ops.delete)
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    return ingest, ops
+
+
+def test_fixture_refuses_non_empty_index(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    ingest, ops = _stub_fixture_env(monkeypatch, tmp_path, existing_docs=191033)
+    result = runner.invoke(app, ["ingest", "fixture", "--regenerate"])
+    assert result.exit_code == 2
+    assert (
+        "Index cic-ids2017 already has 191033 documents; refusing to mix fixture rows into it. "
+        "Use --replace to delete and recreate it (destroys existing data)."
+    ) in " ".join(result.output.split())
+    assert ingest.calls == []
+    assert ops.deleted == []
+
+
+def test_fixture_ingests_into_empty_index(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    ingest, ops = _stub_fixture_env(monkeypatch, tmp_path, existing_docs=0)
+    result = runner.invoke(app, ["ingest", "fixture", "--regenerate"])
+    assert result.exit_code == 0, result.output
+    assert len(ingest.calls) == 1
+    assert ops.deleted == []
+
+
+def test_fixture_replace_asks_then_deletes(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    ingest, ops = _stub_fixture_env(monkeypatch, tmp_path, existing_docs=5)
+    result = runner.invoke(app, ["ingest", "fixture", "--regenerate", "--replace"], input="y\n")
+    assert result.exit_code == 0, result.output
+    assert ops.deleted == ["cic-ids2017"]
+    assert len(ingest.calls) == 1
+
+
+def test_fixture_replace_declined_changes_nothing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    ingest, ops = _stub_fixture_env(monkeypatch, tmp_path, existing_docs=5)
+    result = runner.invoke(app, ["ingest", "fixture", "--regenerate", "--replace"], input="n\n")
+    assert result.exit_code != 0
+    assert ops.deleted == []
+    assert ingest.calls == []
+
+
+def test_fixture_replace_yes_skips_prompt(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    ingest, ops = _stub_fixture_env(monkeypatch, tmp_path, existing_docs=5)
+    result = runner.invoke(app, ["ingest", "fixture", "--regenerate", "--replace", "--yes"])
+    assert result.exit_code == 0, result.output
+    assert ops.deleted == ["cic-ids2017"]
+    assert len(ingest.calls) == 1
+
+
+def test_fixture_help_lists_replace() -> None:
+    result = runner.invoke(app, ["ingest", "fixture", "--help"])
+    assert "--replace" in result.output
+    assert "--yes" in result.output
