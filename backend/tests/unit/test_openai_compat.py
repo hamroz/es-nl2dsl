@@ -227,6 +227,18 @@ def test_get_llm_client_without_key_raises() -> None:
     assert "OPENROUTER_API_KEY is not set" in ei.value.message
 
 
+def test_get_llm_client_with_empty_key_raises(monkeypatch: pytest.MonkeyPatch) -> None:
+    # `.env.example` ships `OPENROUTER_API_KEY=`, which loads as an empty secret, not None
+    monkeypatch.setenv("OPENROUTER_API_KEY", "")
+    s = Settings(  # pyright: ignore[reportCallIssue]
+        _env_file=None,  # pyright: ignore[reportCallIssue]
+        es_admin_password="a",  # pyright: ignore[reportArgumentType]
+        es_reader_password="r",  # pyright: ignore[reportArgumentType]
+    )
+    with pytest.raises(LLMError, match="OPENROUTER_API_KEY is not set"):
+        get_llm_client(MODEL, s)
+
+
 def test_smoke_without_key_exits_nonzero_cleanly(capsys: pytest.CaptureFixture[str]) -> None:
     code = main(["--smoke"], settings=_settings(None))
     err = capsys.readouterr().err

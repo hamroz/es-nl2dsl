@@ -234,7 +234,7 @@ def get_llm_client(
 ) -> LLMClient:
     if model.backend == "fake":
         return recorded_client(settings.config_dir / "fake_responses.json")
-    if settings.openrouter_api_key is None:
+    if settings.openrouter_api_key is None or not settings.openrouter_api_key.get_secret_value():
         raise LLMError("OPENROUTER_API_KEY is not set")
     return OpenAICompatClient(
         settings.openrouter_base_url,

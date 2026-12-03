@@ -7,15 +7,20 @@ from typing import Annotated
 
 import typer
 from elasticsearch import AsyncElasticsearch
+from rich.console import Console
 
 from es_nl2dsl import __version__
+from es_nl2dsl.cli.render import render_result
 from es_nl2dsl.config import get_settings, resolve_data_dir
 from es_nl2dsl.es.client import make_client
 from es_nl2dsl.es.setup import CIC_TEMPLATE, ensure_setup
+from es_nl2dsl.generation.pipeline import GenerationResult, Pipeline
 from es_nl2dsl.indices import list_index_configs
 from es_nl2dsl.ingest.cic import IngestStats, MalformedRowError, ingest_csv
 from es_nl2dsl.ingest.fixture import generate_fixture
+from es_nl2dsl.llm.openai_compat import aclose_clients
 from es_nl2dsl.logging import setup_logging
+from es_nl2dsl.schema.profile import ProfileCache
 
 app = typer.Typer(help="es-nl2dsl command line interface.", no_args_is_help=True)
 
@@ -101,3 +106,39 @@ def fixture(
         typer.echo(f"wrote {path}")
     if not no_ingest:
         _run_ingest([path], "cic-ids2017")
+
+
+async def _ask(question: str, index: str, model: str, size: int) -> GenerationResult:
+    settings = get_settings()
+    es = make_client(settings, "reader")
+    try:
+        pipeline = Pipeline(es, ProfileCache(es), settings)
+        return await pipeline.run(question, index, model, size=size)
+    finally:
+        await es.close()
+        await aclose_clients()
+
+
+@app.command()
+def ask(
+    question: str,
+    index: str = "cic-ids2017",
+    model: str = "deepseek",
+    json_output: Annotated[
+        bool, typer.Option("--json", help="Print the full result as JSON.")
+    ] = False,
+    size: Annotated[int, typer.Option(min=1, help="Default number of hits to fetch.")] = 20,
+) -> None:
+    """Ask a question about an index. Exit code 0 for ok/abstained, 1 for blocked/failed."""
+    setup_logging("WARNING")
+    try:
+        result = asyncio.run(_ask(question, index, model, size))
+    except KeyError as e:
+        typer.echo(f"error: {e.args[0]}", err=True)
+        raise typer.Exit(code=2) from e
+    if json_output:
+        typer.echo(result.model_dump_json(indent=2))
+    else:
+        render_result(result, Console())
+    if result.status in ("blocked", "failed"):
+        raise typer.Exit(code=1)
