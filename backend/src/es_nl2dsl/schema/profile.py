@@ -132,7 +132,10 @@ async def build_profile(es: AsyncElasticsearch, cfg: IndexConfig) -> IndexProfil
         resp = await es.search(
             index=cfg.name,
             size=0,
-            aggs={f"c{i}": {"cardinality": {"field": n}} for i, (n, _) in enumerate(agg_fields)},
+            aggs={
+                f"c{i}": {"cardinality": {"field": n, "precision_threshold": max(3000, threshold)}}
+                for i, (n, _) in enumerate(agg_fields)
+            },
         )
         for i, (n, _) in enumerate(agg_fields):
             cardinalities[n] = int(resp["aggregations"][f"c{i}"]["value"])
