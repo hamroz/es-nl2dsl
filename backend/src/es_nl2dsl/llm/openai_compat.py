@@ -184,25 +184,36 @@ class OpenAICompatClient:
         raise AssertionError("unreachable")  # pragma: no cover
 
 
-# Lifecycle: one shared httpx.AsyncClient per base_url, created lazily and kept for the
-# process lifetime (connection pooling). Timeouts are per request, so the cache key is just
-# the base_url. Call ``aclose_clients()`` from an entry point's shutdown hook if needed.
-_HTTP_CLIENTS: dict[str, httpx.AsyncClient] = {}
+# Lifecycle: one shared httpx.AsyncClient per (base_url, running event loop), created lazily.
+# A pooled connection is bound to the loop that opened it, so a client must never outlive
+# its loop: entries whose loop has closed are dropped (not awaited; their loop is gone) on
+# the next lookup. Timeouts are per request. Without a running loop, an unshared client is
+# returned. ``aclose_clients()`` closes the current loop's clients (call it in a finally).
+_HTTP_CLIENTS: dict[tuple[str, int], tuple[asyncio.AbstractEventLoop, httpx.AsyncClient]] = {}
 
 
 def _shared_http(base_url: str) -> httpx.AsyncClient:
-    client = _HTTP_CLIENTS.get(base_url)
-    if client is None or client.is_closed:
-        client = httpx.AsyncClient()
-        _HTTP_CLIENTS[base_url] = client
-    return client
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return httpx.AsyncClient()
+    for key, (owner, _) in list(_HTTP_CLIENTS.items()):
+        if owner.is_closed():
+            del _HTTP_CLIENTS[key]
+    key = (base_url, id(loop))
+    entry = _HTTP_CLIENTS.get(key)
+    if entry is None or entry[1].is_closed:
+        entry = (loop, httpx.AsyncClient())
+        _HTTP_CLIENTS[key] = entry
+    return entry[1]
 
 
 async def aclose_clients() -> None:
-    clients = list(_HTTP_CLIENTS.values())
-    _HTTP_CLIENTS.clear()
-    for c in clients:
-        await c.aclose()
+    loop = asyncio.get_running_loop()
+    for key, (owner, client) in list(_HTTP_CLIENTS.items()):
+        if owner is loop:
+            del _HTTP_CLIENTS[key]
+            await client.aclose()
 
 
 def get_llm_client(
