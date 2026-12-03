@@ -6,8 +6,15 @@ from pathlib import Path
 import pytest
 
 from es_nl2dsl.eval.metrics import SetScores, percentile, set_scores
-from es_nl2dsl.eval.report import render_table, summarize, update_readme_table
-from es_nl2dsl.eval.runner import ItemResult
+from es_nl2dsl.eval.report import (
+    readme_blockers,
+    render_table,
+    summarize,
+    update_readme_table,
+    write_report,
+)
+from es_nl2dsl.eval.runner import ItemResult, RunConfig
+from es_nl2dsl.llm.models import ModelConfig
 
 
 def test_set_scores_perfect() -> None:
@@ -63,11 +70,20 @@ def _r(
     cost: float | None = None,
     model: str = "m",
     scoring_error: str | None = None,
+    gold_error: str | None = None,
+    precision: float | None = None,
+    recall: float | None = None,
 ) -> ItemResult:
     scores = (
         None
         if f1 is None
-        else SetScores(exact=f1 == 1.0, precision=f1, recall=f1, f1=f1, jaccard=f1)
+        else SetScores(
+            exact=f1 == 1.0,
+            precision=f1 if precision is None else precision,
+            recall=f1 if recall is None else recall,
+            f1=f1,
+            jaccard=f1,
+        )
     )
     return ItemResult.model_validate(
         {
@@ -86,6 +102,7 @@ def _r(
             "cost_usd": cost,
             "provider": None,
             "scoring_error": scoring_error,
+            "gold_error": gold_error,
         }
     )
 
@@ -179,16 +196,21 @@ def test_update_readme_table_replaces_between_markers(tmp_path: Path) -> None:
         "<!-- results:end -->\n\n## License\n"
     )
     summary = summarize([_r("a", f1=1.0), _r("b", status="failed", f1=0.0, structure=False)])
-    update_readme_table(readme, summary, "20261203T120000Z-abc1234", caption="Seed set check.")
+    update_readme_table(readme, summary, _run_cfg(), caption="Seed set check.")
     text = readme.read_text()
     assert "No benchmark results yet." not in text
     assert text.startswith("# T\n\n## Results\n\n<!-- results:start -->\n")
     assert text.endswith("<!-- results:end -->\n\n## License\n")
     assert "Seed set check." in text
-    assert "20261203T120000Z-abc1234" in text
+    # what was measured is rendered from the run config, not left to the caption
+    assert (
+        "Run `20261203T120000Z-abc1234`: `benchmark/questions/seed.jsonl`, split dev, "
+        "2 questions, commit `abc1234`." in text
+    )
     assert "| m |" in text
+    assert "execute=False" in text  # latency note
     # replacing again keeps exactly one table
-    update_readme_table(readme, summary, "run-2")
+    update_readme_table(readme, summary, _run_cfg(run_id="run-2"), caption="Again.")
     text = readme.read_text()
     assert text.count("<!-- results:start -->") == 1
     assert "run-2" in text and "20261203T120000Z-abc1234" not in text
@@ -198,4 +220,79 @@ def test_update_readme_table_requires_markers(tmp_path: Path) -> None:
     readme = tmp_path / "README.md"
     readme.write_text("# no markers\n")
     with pytest.raises(ValueError, match="markers"):
-        update_readme_table(readme, {}, "r")
+        update_readme_table(readme, {}, _run_cfg(), caption="c")
+
+
+def _run_cfg(**kw: object) -> RunConfig:
+    base: dict[str, object] = {
+        "run_id": "20261203T120000Z-abc1234",
+        "models": ["m"],
+        "split": "dev",
+        "questions_file": "benchmark/questions/seed.jsonl",
+        "git_sha": "abc1234",
+        "started_at": "2026-12-03T12:00:00Z",
+        "model_configs": [ModelConfig(id="m", model="vendor/m", provider_order=["P"])],
+        "n_expected": 2,
+        "git_dirty": False,
+    }
+    return RunConfig.model_validate({**base, **kw})
+
+
+def test_summary_means_precision_and_recall() -> None:
+    results = [
+        _r("a", f1=0.5, precision=1.0, recall=1 / 3),
+        _r("b", status="failed", f1=0.0, structure=False),
+    ]
+    s = summarize(results)["m"]
+    assert s["precision"] == 0.5
+    assert s["recall"] == pytest.approx(1 / 6)
+    header = render_table(summarize(results)).splitlines()[0]
+    cols = [c.strip() for c in header.split("|")]
+    assert "P" in cols and "R" in cols and "gold errors" in cols
+
+
+def test_gold_errors_counted_apart_from_scoring_errors() -> None:
+    results = [_r("a"), _r("b", f1=0.0, structure=False, gold_error="gold query failed: x")]
+    s = summarize(results)["m"]
+    assert s["n_gold_errors"] == 1
+    assert s["n_scoring_errors"] == 0
+
+
+def test_readme_blockers_accept_a_complete_clean_real_run() -> None:
+    assert readme_blockers(_run_cfg(), [_r("a"), _r("b")]) == []
+
+
+@pytest.mark.parametrize(
+    ("cfg_update", "results", "reason"),
+    [
+        ({}, [_r("a")], "incomplete: 1 of 2"),
+        ({"models": ["m", "m2"]}, [_r("a"), _r("b")], "incomplete: 2 of 4"),
+        ({"git_dirty": True}, [_r("a"), _r("b")], "uncommitted changes"),
+        ({"git_dirty": None}, [_r("a"), _r("b")], "lacks n_expected/git_dirty"),
+        ({"n_expected": None}, [_r("a"), _r("b")], "lacks n_expected/git_dirty"),
+        ({"git_sha": "unknown"}, [_r("a"), _r("b")], "commit is unknown"),
+        (
+            {"model_configs": [ModelConfig(id="fake", model="fake", provider_order=[],
+                                           backend="fake")]},
+            [_r("a"), _r("b")],
+            "fake",
+        ),
+        ({}, [_r("a"), _r("b", gold_error="gold query failed: x")], "1 gold query failed"),
+    ],
+)  # fmt: skip
+def test_readme_blockers_refuse_misleading_runs(
+    cfg_update: dict[str, object], results: list[ItemResult], reason: str
+) -> None:
+    blockers = readme_blockers(_run_cfg(**cfg_update), results)
+    assert any(reason in b for b in blockers), blockers
+
+
+def test_summary_md_states_count_dirty_state_and_latency_note(tmp_path: Path) -> None:
+    run = tmp_path / "run"
+    run.mkdir()
+    (run / "config.json").write_text(_run_cfg(git_dirty=True).model_dump_json())
+    (run / "results.jsonl").write_text(_r("a").model_dump_json() + "\n")
+    md = write_report(run).read_text()
+    assert "(split: dev, 2 per model)" in md
+    assert "`abc1234` (uncommitted changes)" in md
+    assert "execute=False" in md

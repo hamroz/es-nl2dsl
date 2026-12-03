@@ -72,3 +72,26 @@ def test_time_zone_or_format_leaves_bounds_untouched() -> None:
 
 def test_numeric_string_not_treated_as_date() -> None:
     assert normalize(_r(gte="20170705")) == _r(gte="20170705")
+
+
+def test_terms_values_order_and_duplicates_do_not_matter() -> None:
+    a = {"terms": {"dst_port": [80, 443]}}
+    b = {"terms": {"dst_port": [443, 80, 443]}}
+    assert normalize(a) == normalize(b)
+    assert normalize({"terms": {"dst_port": [80, 80]}}) == normalize({"term": {"dst_port": 80}})
+
+
+def test_numeric_strings_equal_numbers_when_round_trip_exact() -> None:
+    assert normalize({"term": {"dst_port": "8080"}}) == normalize({"term": {"dst_port": 8080}})
+    assert normalize({"terms": {"dst_port": ["80", 443]}}) == normalize(
+        {"terms": {"dst_port": [443, 80]}}
+    )
+    assert normalize({"term": {"x": {"value": "1.5"}}}) == normalize(
+        {"term": {"x": {"value": 1.5}}}
+    )
+
+
+def test_non_canonical_numeric_strings_stay_strings() -> None:
+    for s in ("06", "+5", "1e3", "1_000", "-0", "nan", "inf", " 5"):
+        assert normalize({"term": {"code": s}}) == {"term": {"code": s}}, s
+    assert normalize({"term": {"code": "06"}}) != normalize({"term": {"code": 6}})

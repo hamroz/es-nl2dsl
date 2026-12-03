@@ -217,6 +217,30 @@ async def test_prediction_over_limit_scores_zero_with_reason(tmp_path: Path) -> 
     assert "exceed limit" in raw["scoring_error"]
 
 
+class GoldFailsFetch(StubFetch):
+    async def __call__(
+        self, es: AsyncElasticsearch, index: str, es_query: dict[str, Any]
+    ) -> set[str]:
+        self.calls += 1
+        if es_query["query"] == self.gold_query:
+            raise ESConnectionError("gold fetch down")
+        return {"a"}
+
+
+async def test_gold_fetch_failure_is_a_gold_error_not_a_scoring_error(tmp_path: Path) -> None:
+    cfg = cic_cfg()
+    pipe = StubPipeline({"q1": _result("ok", es_query={"query": {"match_all": {}}})})
+    out = tmp_path / "run"
+    (r,) = await run_benchmark(
+        _cfg(tmp_path), [_item("i1", "q1")], pipe, ES, out, fetch_ids=GoldFailsFetch(cfg, None)
+    )
+    assert r.scores is not None and r.scores.f1 == 0.0
+    assert r.scoring_error is None
+    assert r.gold_error is not None and "gold query failed" in r.gold_error
+    raw = json.loads((out / "raw" / "m" / "i1.json").read_text())
+    assert "gold query failed" in raw["gold_error"]
+
+
 async def test_split_filter_and_gold_ids_cached_per_item(tmp_path: Path) -> None:
     cfg = cic_cfg()
     pred_es = _gold_es(cfg)

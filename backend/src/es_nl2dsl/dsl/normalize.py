@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 from datetime import UTC, datetime
 from typing import Any
@@ -39,6 +40,34 @@ def _key(c: dict[str, Any]) -> str:
     return json.dumps(c, sort_keys=True)
 
 
+def _norm_value(v: Any) -> Any:
+    """A numeric string becomes its number only if it round-trips exactly ("8080" -> 8080,
+    "1.5" -> 1.5); "06", "+5" or "1e3" stay strings, since they may be keyword values."""
+    if not isinstance(v, str):
+        return v
+    try:
+        i = int(v)
+    except ValueError:
+        pass
+    else:
+        return i if str(i) == v else v
+    try:
+        f = float(v)
+    except ValueError:
+        return v
+    return f if math.isfinite(f) and str(f) == v else v
+
+
+def _norm_term(spec: dict[str, Any]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for field, val in spec.items():
+        if isinstance(val, dict) and "value" in val:
+            out[field] = {**val, "value": _norm_value(val["value"])}  # pyright: ignore[reportUnknownArgumentType]
+        else:
+            out[field] = _norm_value(val)
+    return out
+
+
 def _norm_bool(body: dict[str, Any]) -> dict[str, Any]:
     clauses: dict[str, list[dict[str, Any]]] = {}
     for key, val in body.items():
@@ -73,13 +102,19 @@ def _norm_clause(c: dict[str, Any]) -> dict[str, Any]:
         if set(body) == {"should"} and len(body["should"]) == 1:
             return body["should"][0]
         return {"bool": body}
+    if "term" in c and len(c) == 1 and isinstance(c["term"], dict):
+        return {"term": _norm_term(c["term"])}  # pyright: ignore[reportUnknownArgumentType]
     if "terms" in c and len(c) == 1:
         spec = c["terms"]
         if len(spec) == 1:
             ((field, values),) = spec.items()
-            vals: Any = values
-            if isinstance(vals, list) and len(vals) == 1:  # pyright: ignore[reportUnknownArgumentType]
-                return {"term": {field: vals[0]}}
+            if isinstance(values, list):
+                # a terms set: order and duplicates do not change the matches
+                unique = {_key({"v": v}): v for v in map(_norm_value, values)}  # pyright: ignore[reportUnknownArgumentType]
+                vals = [unique[k] for k in sorted(unique)]
+                if len(vals) == 1:
+                    return {"term": {field: vals[0]}}
+                return {"terms": {field: vals}}
         return {"terms": spec}
     if "range" in c and len(c) == 1:
         return {

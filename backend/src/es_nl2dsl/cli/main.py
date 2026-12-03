@@ -13,6 +13,7 @@ from elasticsearch import AsyncElasticsearch
 from pydantic import ValidationError
 from rich.console import Console
 from rich.table import Table
+from rich.text import Text
 
 from es_nl2dsl import __version__
 from es_nl2dsl.cli.render import render_result
@@ -21,8 +22,20 @@ from es_nl2dsl.es.client import MissingAdminPasswordError, make_client
 from es_nl2dsl.es.setup import CIC_TEMPLATE, ensure_setup
 from es_nl2dsl.eval.check import CheckRow, check_items
 from es_nl2dsl.eval.dataset import BenchItem, DatasetError, SplitChoice, load_items, select_split
-from es_nl2dsl.eval.report import read_run, summarize, update_readme_table, write_report
-from es_nl2dsl.eval.runner import ItemResult, RunConfig, git_short_sha, run_benchmark
+from es_nl2dsl.eval.report import (
+    read_run,
+    readme_blockers,
+    summarize,
+    update_readme_table,
+    write_report,
+)
+from es_nl2dsl.eval.runner import (
+    ItemResult,
+    RunConfig,
+    git_is_dirty,
+    git_short_sha,
+    run_benchmark,
+)
 from es_nl2dsl.generation.pipeline import (
     GenerationResult,
     Pipeline,
@@ -258,8 +271,9 @@ def bench_check(
     table = Table("id", "outcome", "hits", "result", "detail")
     for r in rows:
         hits = "-" if r.hits is None else f"{r.hits:,}"
-        result = "[green]pass[/green]" if r.passed else "[red]FAIL[/red]"
-        table.add_row(r.item_id, r.expected_outcome, hits, result, r.detail)
+        result = Text("pass", style="green") if r.passed else Text("FAIL", style="red")
+        # Cells are plain text: ES messages such as "no such index [x]" are not rich markup.
+        table.add_row(Text(r.item_id), Text(r.expected_outcome), hits, result, Text(r.detail))
     Console().print(table)
     passed = sum(r.passed for r in rows)
     typer.echo(f"{passed}/{len(rows)} passed")
@@ -332,6 +346,8 @@ def bench_run(
         git_sha=sha,
         started_at=started,
         model_configs=[registry[m] for m in model_ids],
+        n_expected=len(selected),
+        git_dirty=git_is_dirty(),
     )
     try:
         results = asyncio.run(_bench_run(cfg, items, target))
@@ -340,9 +356,11 @@ def bench_run(
         raise typer.Exit(code=2) from e
     not_ok = sum(r.status != "ok" for r in results)
     scoring_errors = sum(r.scoring_error is not None for r in results)
+    gold_errors = sum(r.gold_error is not None for r in results)
     typer.echo(f"{target}")
     typer.echo(
-        f"{len(results)} item(s), {not_ok} not ok, {scoring_errors} scoring error(s) "
+        f"{len(results)} item(s), {not_ok} not ok, {scoring_errors} scoring error(s), "
+        f"{gold_errors} gold error(s) "
         "(abstain items included; an over-limit prediction counts as valid but scores 0)"
     )
 
@@ -354,9 +372,19 @@ def bench_report(
         bool, typer.Option("--update-readme", help="Replace the README results table.")
     ] = False,
     readme: Annotated[Path, typer.Option(dir_okay=False)] = README_PATH,
-    caption: Annotated[str | None, typer.Option(help="Text shown above the table.")] = None,
+    caption: Annotated[
+        str | None,
+        typer.Option(help="Text shown above the table (required with --update-readme)."),
+    ] = None,
 ) -> None:
-    """Write summary.json and summary.md for a run (and optionally the README table)."""
+    """Write summary.json and summary.md for a run (and optionally the README table).
+
+    --update-readme refuses (exit 2) unless the run is complete, used no fake model, was
+    made from a clean checkout and had no failed gold queries.
+    """
+    if update_readme and not (caption and caption.strip()):
+        typer.echo("error: --update-readme needs --caption describing the run", err=True)
+        raise typer.Exit(code=2)
     try:
         cfg, results = read_run(run_dir)
     except FileNotFoundError as e:
@@ -365,8 +393,13 @@ def bench_report(
     path = write_report(run_dir)
     typer.echo(path.read_text(encoding="utf-8"))
     if update_readme:
+        assert caption is not None
+        blockers = readme_blockers(cfg, results)
+        if blockers:
+            typer.echo("error: refusing to update the README: " + "; ".join(blockers), err=True)
+            raise typer.Exit(code=2)
         try:
-            update_readme_table(readme, summarize(results), cfg.run_id, caption)
+            update_readme_table(readme, summarize(results), cfg, caption.strip())
         except ValueError as e:
             typer.echo(f"error: {e}", err=True)
             raise typer.Exit(code=1) from e

@@ -14,6 +14,7 @@ from es_nl2dsl.cli.main import app
 from es_nl2dsl.eval.check import CheckRow
 from es_nl2dsl.eval.metrics import SetScores
 from es_nl2dsl.eval.runner import ItemResult, RunConfig
+from es_nl2dsl.llm.models import ModelConfig
 
 runner = CliRunner()
 
@@ -103,6 +104,7 @@ def test_bench_run_exits_0_when_items_fail(tmp_path: Path, monkeypatch: pytest.M
 
     monkeypatch.setattr(main, "_bench_run", fake_run)
     monkeypatch.setattr(main, "git_short_sha", lambda: "abc1234")
+    monkeypatch.setattr(main, "git_is_dirty", lambda: True)
     res = runner.invoke(
         app, ["bench", "run", "--questions", str(_questions(tmp_path)), "--models", "deepseek"]
     )
@@ -110,6 +112,7 @@ def test_bench_run_exits_0_when_items_fail(tmp_path: Path, monkeypatch: pytest.M
     cfg: RunConfig = seen["cfg"]
     assert cfg.models == ["deepseek"]
     assert cfg.git_sha == "abc1234"
+    assert (cfg.n_expected, cfg.git_dirty) == (1, True)
     assert cfg.split == "all"
     assert [m.id for m in cfg.model_configs] == ["deepseek"]
     out_dir: Path = seen["out_dir"]
@@ -152,7 +155,7 @@ def test_bench_check_exits_1_on_failure(tmp_path: Path, monkeypatch: pytest.Monk
     assert "1/1 passed" in res.output
 
 
-def _run_dir(tmp_path: Path) -> Path:
+def _run_dir(tmp_path: Path, n_results: int = 1, **cfg_update: Any) -> Path:
     run = tmp_path / "run1"
     run.mkdir()
     cfg = RunConfig(
@@ -163,10 +166,16 @@ def _run_dir(tmp_path: Path) -> Path:
         git_sha="abc1234",
         started_at=datetime(2026, 12, 3, tzinfo=UTC),
         model_configs=[],
-    )
+        n_expected=1,
+        git_dirty=False,
+    ).model_copy(update=cfg_update)
     (run / "config.json").write_text(cfg.model_dump_json())
-    (run / "results.jsonl").write_text(_failed_result().model_dump_json() + "\n")
+    lines = "".join(_failed_result().model_dump_json() + "\n" for _ in range(n_results))
+    (run / "results.jsonl").write_text(lines)
     return run
+
+
+_README = "<!-- results:start -->\nNo benchmark results yet.\n<!-- results:end -->\n"
 
 
 def test_bench_report_writes_summary_without_touching_readme(tmp_path: Path) -> None:
@@ -195,6 +204,62 @@ def test_bench_report_update_readme(tmp_path: Path) -> None:
     text = readme.read_text()
     assert "No benchmark results yet." not in text
     assert "Seed set." in text and "| deepseek |" in text
+    assert "`q.jsonl`, split all, 1 questions, commit `abc1234`" in text
+
+
+def test_bench_report_update_readme_requires_caption(tmp_path: Path) -> None:
+    run = _run_dir(tmp_path)
+    readme = tmp_path / "README.md"
+    readme.write_text(_README)
+    res = runner.invoke(
+        app, ["bench", "report", str(run), "--update-readme", "--readme", str(readme)]
+    )
+    assert res.exit_code == 2
+    assert "--caption" in res.output
+    assert readme.read_text() == _README
+
+
+@pytest.mark.parametrize(
+    ("n_results", "cfg_update", "reason"),
+    [
+        (0, {}, "incomplete: 0 of 1"),
+        (1, {"git_dirty": True}, "uncommitted changes"),
+        (1, {"model_configs": [ModelConfig(id="fake", model="fake", provider_order=[],
+                                           backend="fake")]}, "fake"),
+    ],
+)  # fmt: skip
+def test_bench_report_update_readme_refuses_misleading_runs(
+    tmp_path: Path, n_results: int, cfg_update: dict[str, Any], reason: str
+) -> None:
+    run = _run_dir(tmp_path, n_results=n_results, **cfg_update)
+    readme = tmp_path / "README.md"
+    readme.write_text(_README)
+    res = runner.invoke(
+        app,
+        ["bench", "report", str(run), "--update-readme", "--readme", str(readme),
+         "--caption", "Seed set."],
+    )  # fmt: skip
+    assert res.exit_code == 2, res.output
+    assert "refusing to update the README" in res.output and reason in res.output
+    assert readme.read_text() == _README
+    assert (run / "summary.md").exists()  # the run's own report is still written
+
+
+def test_bench_check_prints_es_messages_literally(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    detail = "elasticsearch error: NotFoundError: no such index [cic-ids2017]"
+    rows = [CheckRow(item_id="s-1", expected_outcome="answer", passed=False, hits=None,
+                     detail=detail)]  # fmt: skip
+
+    async def fake_check(items: list[Any]) -> list[CheckRow]:
+        return rows
+
+    monkeypatch.setattr(main, "_bench_check", fake_check)
+    monkeypatch.setenv("COLUMNS", "200")
+    res = runner.invoke(app, ["bench", "check", str(_questions(tmp_path))])
+    assert res.exit_code == 1
+    assert "[cic-ids2017]" in res.output  # not swallowed as rich markup
 
 
 def test_display_path_is_repo_relative_inside_repo(tmp_path: Path) -> None:

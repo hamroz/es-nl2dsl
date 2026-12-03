@@ -4,8 +4,11 @@ Scoring rules (failures score 0 and are never dropped):
 
 - ``answer`` item, status ``ok``: both queries' full ID sets are fetched (``fetch_all_ids``) and
   compared with ``set_scores``; ``structure_match`` compares the normalized ``query`` parts.
-  If either fetch fails (for example the prediction matches more than 10,000 documents) the
+  If the prediction's fetch fails (for example it matches more than 10,000 documents) the
   item scores all zeros and the reason is kept in ``scoring_error`` and the raw file.
+  If the **gold** fetch fails, the item also scores zeros, but the reason goes to
+  ``gold_error`` instead: it is a dataset/cluster problem, not the model's, so it is not
+  counted as a scoring error, and ``eval.report`` refuses to publish a run that has any.
 - ``answer`` item, any other status (failed, blocked, abstained): all zeros,
   ``structure_match`` False.
 - ``abstain_correct``: on an ``abstain`` item it is ``status == "abstained"``. On an
@@ -63,6 +66,10 @@ class RunConfig(BaseModel):
     git_sha: str
     started_at: datetime
     model_configs: list[ModelConfig]
+    # Items selected per model; a complete run has n_expected * len(models) results.
+    # None in runs written before these fields existed (such runs are never published).
+    n_expected: int | None = None
+    git_dirty: bool | None = None  # uncommitted changes when the run started; None: unknown
 
 
 class ItemResult(BaseModel):
@@ -83,6 +90,7 @@ class ItemResult(BaseModel):
     gold_hits: int | None = None
     pred_hits: int | None = None
     scoring_error: str | None = None
+    gold_error: str | None = None
 
 
 def git_short_sha() -> str:
@@ -98,6 +106,22 @@ def git_short_sha() -> str:
     except (OSError, subprocess.SubprocessError):
         return "unknown"
     return out.stdout.strip() or "unknown"
+
+
+def git_is_dirty() -> bool | None:
+    """True if ``git status --porcelain`` lists any change (untracked files included), None
+    when git or the repo is unavailable."""
+    try:
+        out = subprocess.run(
+            ["git", "status", "--porcelain"],
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=10,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return out.stdout.strip() != ""
 
 
 def gold_es_query(item: BenchItem, settings: Settings) -> dict[str, Any]:
@@ -168,6 +192,7 @@ async def run_benchmark(
             structure: bool | None = None
             abstain_correct: bool | None
             scoring_error: str | None = None
+            gold_error: str | None = None
             gold_hits: int | None = None
             pred_hits: int | None = None
             gold_query: dict[str, Any] | None = None
@@ -185,7 +210,7 @@ async def run_benchmark(
                         gold = await _fetch_gold(item, gold_query, es_reader, fetch_ids)
                         gold_ids[item.id] = gold
                     if gold.ids is None:
-                        scoring_error = gold.error
+                        gold_error = gold.error
                     else:
                         gold_hits = len(gold.ids)
                         try:
@@ -210,6 +235,7 @@ async def run_benchmark(
                 gold_hits=gold_hits,
                 pred_hits=pred_hits,
                 scoring_error=scoring_error,
+                gold_error=gold_error,
                 **_usage_fields(gen),
             )
             raw = {
@@ -220,6 +246,7 @@ async def run_benchmark(
                 "gold_hits": gold_hits,
                 "pred_hits": pred_hits,
                 "scoring_error": scoring_error,
+                "gold_error": gold_error,
             }
             (raw_dir / f"{item.id}.json").write_text(
                 json.dumps(raw, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
