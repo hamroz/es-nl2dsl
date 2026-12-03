@@ -1,14 +1,19 @@
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
+from typing import Annotated
 
 import typer
+from elasticsearch import AsyncElasticsearch
 
 from es_nl2dsl import __version__
 from es_nl2dsl.config import get_settings
 from es_nl2dsl.es.client import make_client
-from es_nl2dsl.es.setup import ensure_setup
+from es_nl2dsl.es.setup import CIC_TEMPLATE, ensure_setup
 from es_nl2dsl.indices import list_index_configs
+from es_nl2dsl.ingest.cic import IngestStats, ingest_csv
+from es_nl2dsl.ingest.fixture import generate_fixture
 from es_nl2dsl.logging import setup_logging
 
 app = typer.Typer(help="es-nl2dsl command line interface.", no_args_is_help=True)
@@ -35,3 +40,49 @@ def setup() -> None:
     setup_logging()
     for line in asyncio.run(_setup()):
         typer.echo(line)
+
+
+ingest_app = typer.Typer(help="Load datasets into Elasticsearch.", no_args_is_help=True)
+app.add_typer(ingest_app, name="ingest")
+
+
+async def _ingest(paths: list[Path], index: str) -> IngestStats:
+    settings = get_settings()
+    es: AsyncElasticsearch = make_client(settings, "admin")
+    try:
+        if not await es.indices.exists_index_template(name=CIC_TEMPLATE):
+            raise typer.BadParameter("index template missing: run `es-nl2dsl setup` first")
+        return await ingest_csv(es, paths, index)
+    finally:
+        await es.close()
+
+
+def _report(stats: IngestStats) -> None:
+    typer.echo(
+        f"read={stats.read} indexed={stats.indexed} skipped={stats.skipped} errors={stats.errors}"
+    )
+
+
+@ingest_app.command()
+def cic(
+    csv_files: Annotated[list[Path], typer.Argument(exists=True, dir_okay=False)],
+    index: str = "cic-ids2017",
+) -> None:
+    """Ingest one or more CIC-IDS2017 CSV files."""
+    setup_logging()
+    _report(asyncio.run(_ingest(csv_files, index)))
+
+
+@ingest_app.command()
+def fixture(
+    regenerate: bool = typer.Option(False, help="Regenerate the synthetic CSV first."),
+    no_ingest: bool = typer.Option(False, help="Skip Elasticsearch; only write the CSV."),
+) -> None:
+    """Ingest the synthetic fixture into cic-ids2017."""
+    setup_logging()
+    path = get_settings().data_dir / "fixtures" / "cic_fixture.csv"
+    if regenerate:
+        generate_fixture(path)
+        typer.echo(f"wrote {path}")
+    if not no_ingest:
+        _report(asyncio.run(_ingest([path], "cic-ids2017")))

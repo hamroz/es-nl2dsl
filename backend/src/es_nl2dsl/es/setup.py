@@ -6,10 +6,12 @@ from elasticsearch import AsyncElasticsearch, NotFoundError
 
 from es_nl2dsl.config import Settings
 from es_nl2dsl.indices import IndexConfig
+from es_nl2dsl.ingest.cic import CIC_MAPPING
 
 logger = logging.getLogger(__name__)
 
 READER_ROLE = "nl2dsl_read"
+CIC_TEMPLATE = "cic-ids2017"
 
 
 async def _role_exists(es: AsyncElasticsearch) -> bool:
@@ -58,6 +60,19 @@ async def ensure_setup(
         roles=[READER_ROLE],
     )
     actions.append(f"{user_verb} user {user}")
+
+    template_verb = (
+        "updated" if await es_admin.indices.exists_index_template(name=CIC_TEMPLATE) else "created"
+    )
+    await es_admin.indices.put_index_template(
+        name=CIC_TEMPLATE,
+        index_patterns=[f"{CIC_TEMPLATE}*"],
+        template={
+            "settings": {"number_of_shards": 1, "number_of_replicas": 0},
+            "mappings": CIC_MAPPING,
+        },
+    )
+    actions.append(f"{template_verb} index template {CIC_TEMPLATE}")
 
     for line in actions:
         logger.info(line)

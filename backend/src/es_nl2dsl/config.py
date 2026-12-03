@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     llm_timeout_s: float = 60.0
     config_dir: Path = _BACKEND_DIR / "config"
     benchmark_dir: Path = _REPO_DIR / "benchmark"
+    data_dir: Path = _REPO_DIR / "data"
     enable_fake_model: bool = False
 
 
