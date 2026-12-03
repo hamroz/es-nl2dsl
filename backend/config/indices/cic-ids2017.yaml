@@ -1,0 +1,43 @@
+name: cic-ids2017
+description: >-
+  Network flows from the CIC-IDS2017 dataset (Canadian Institute for Cybersecurity), captured
+  Monday 3 to Friday 7 July 2017 on a test network (192.168.10.0/24 internal). Each document is
+  one bidirectional flow with addresses, ports, protocol, byte/packet counts, TCP flag counts
+  and a label.
+time_field: "@timestamp"
+data_span:
+  - "2017-07-03T11:00:00Z"
+  - "2017-07-08T00:00:00Z"
+reference_now: "2017-07-07T21:00:00Z"
+policy:
+  max_window_days: 90
+  max_size: 1000
+  max_hits: 10000
+  enumerable_max_cardinality: 50
+field_notes:
+  flow_id: "unique flow identifier (src-dst-ports-protocol string)"
+  src_ip: "IP address of the flow initiator (source)"
+  src_port: "source port number"
+  dst_ip: "IP address of the flow destination"
+  dst_port: "destination port number (identifies the service, e.g. 80 http, 22 ssh)"
+  protocol: "transport protocol as text: tcp, udp, icmp, hopopt, or the protocol number"
+  "@timestamp": "flow start time, UTC"
+  flow_duration_us: "flow duration in microseconds"
+  fwd_packets: "number of packets sent by the flow initiator (forward direction)"
+  bwd_packets: "number of packets sent back by the responder (backward direction)"
+  bytes_out: "bytes sent by the flow initiator (forward direction)"
+  bytes_in: "bytes sent back to the flow initiator (backward direction)"
+  flow_bytes_per_s: "flow throughput in bytes per second"
+  flow_packets_per_s: "flow rate in packets per second"
+  fin_flag_count: "number of packets with the TCP FIN flag"
+  syn_flag_count: "number of packets with the TCP SYN flag"
+  rst_flag_count: "number of packets with the TCP RST flag"
+  psh_flag_count: "number of packets with the TCP PSH flag"
+  ack_flag_count: "number of packets with the TCP ACK flag"
+  urg_flag_count: "number of packets with the TCP URG flag"
+  pkt_len_min: "minimum packet length in the flow, bytes"
+  pkt_len_max: "maximum packet length in the flow, bytes"
+  pkt_len_mean: "mean packet length in the flow, bytes"
+  pkt_len_std: "standard deviation of packet length in the flow, bytes"
+  attack_type: "original CIC label, e.g. BENIGN, DDoS, PortScan, Bot"
+  label: "coarse label: benign for normal traffic, attack for any attack"
