@@ -218,7 +218,8 @@ export interface components {
          * GenerationResult
          * @description Outcome of one run. ``stage`` is set when ``status`` is ``failed`` or ``blocked``,
          *     except for a failure to build the schema/profile before the model is called, which
-         *     is ``failed`` with ``stage=None``.
+         *     is ``failed`` with ``stage=None``. ``stage="internal"`` marks an unexpected error (a bug),
+         *     wherever it happened.
          */
         GenerationResult: {
             /**
@@ -249,7 +250,7 @@ export interface components {
             /** Raw Output */
             raw_output?: string | null;
             /** Stage */
-            stage?: ("llm" | "parse" | "policy" | "execute") | null;
+            stage?: ("llm" | "parse" | "policy" | "execute" | "internal") | null;
             /**
              * Status
              * @enum {string}
@@ -283,6 +284,11 @@ export interface components {
             fields: components["schemas"]["FieldInfo"][];
             /** Index */
             index: string;
+            /** Time Span */
+            time_span?: [
+                string,
+                string
+            ] | null;
         };
         /** IndexSummary */
         IndexSummary: {
@@ -295,6 +301,11 @@ export interface components {
             description: string;
             /** Doc Count */
             doc_count: number;
+            /** Loaded Span */
+            loaded_span: [
+                string,
+                string
+            ] | null;
             /** Name */
             name: string;
         };
@@ -527,7 +538,25 @@ export interface operations {
                     "application/json": components["schemas"]["IndexSummary"][];
                 };
             };
-            /** @description Service Unavailable */
+            /** @description The index is configured but does not exist in Elasticsearch yet. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Elasticsearch rejected the reader user. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Elasticsearch is unreachable or failing. */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -567,6 +596,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorDetail"];
                 };
             };
+            /** @description The index is configured but does not exist in Elasticsearch yet. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -576,7 +614,16 @@ export interface operations {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
-            /** @description Service Unavailable */
+            /** @description Elasticsearch rejected the reader user. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Elasticsearch is unreachable or failing. */
             503: {
                 headers: {
                     [name: string]: unknown;

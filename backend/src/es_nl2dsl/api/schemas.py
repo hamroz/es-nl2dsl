@@ -16,7 +16,10 @@ class IndexSummary(BaseModel):
     name: str
     description: str
     doc_count: int
+    # Configured span [start, end): drives the default time window.
     data_span: tuple[datetime, datetime]
+    # First and last document time actually loaded (both inclusive); None when empty.
+    loaded_span: tuple[datetime, datetime] | None
 
 
 class ModelSummary(BaseModel):

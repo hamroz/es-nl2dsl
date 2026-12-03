@@ -1,10 +1,11 @@
 from __future__ import annotations
 
-from datetime import datetime
+import re
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import yaml
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 
 from es_nl2dsl.config import Settings
 
@@ -24,6 +25,27 @@ class IndexConfig(BaseModel):
     reference_now: datetime
     policy: PolicyConfig = PolicyConfig()
     field_notes: dict[str, str]
+    # Local time of the capture as "+HH:MM"/"-HH:MM" (CIC-IDS2017: "-03:00"). The prompt
+    # tells the model that zone-less clock times and "morning" mean this local time.
+    local_utc_offset: str | None = None
+
+    @field_validator("local_utc_offset")
+    @classmethod
+    def _offset_format(cls, v: str | None) -> str | None:
+        if v is not None and not _OFFSET.fullmatch(v):
+            raise ValueError(f"local_utc_offset must look like -03:00 or +05:30, got {v!r}")
+        return v
+
+    def local_offset(self) -> timedelta | None:
+        """``local_utc_offset`` as a timedelta (local = UTC + offset), or None."""
+        if self.local_utc_offset is None:
+            return None
+        sign = -1 if self.local_utc_offset[0] == "-" else 1
+        hours, minutes = int(self.local_utc_offset[1:3]), int(self.local_utc_offset[4:6])
+        return sign * timedelta(hours=hours, minutes=minutes)
+
+
+_OFFSET = re.compile(r"[+-](?:[01]\d|2[0-3]):[0-5]\d")
 
 
 def _indices_dir(settings: Settings) -> Path:

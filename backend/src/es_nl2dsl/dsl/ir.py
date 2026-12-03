@@ -91,6 +91,6 @@ class GeneratedQuery(_Strict):
     abstain_reason: str | None
     time_range: TimeRange | None
     where: BoolOuter
-    size: int | None
+    size: Annotated[int, Field(ge=0)] | None  # bound checked here, not in the JSON Schema (R7)
     sort: list[SortSpec]
     fields: list[str] | None

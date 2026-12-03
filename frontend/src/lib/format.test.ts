@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { formatCost, formatMs, formatSpan, formatTimestamp } from "@/lib/format";
+import { formatCost, formatLoadedSpan, formatMs, formatSpan, formatTimestamp } from "@/lib/format";
 
 describe("format", () => {
   it("formats the CIC data span with an exclusive end", () => {
@@ -12,6 +12,15 @@ describe("format", () => {
       "30 Dec 2019 – 1 Jan 2020 (UTC)",
     );
     expect(formatSpan(["2020-03-04T00:00:00Z", "2020-03-05T00:00:00Z"])).toBe("4 Mar 2020 (UTC)");
+  });
+
+  it("formats the loaded span inclusively, to the minute", () => {
+    expect(formatLoadedSpan(["2017-07-07T11:59:10Z", "2017-07-07T15:59:50Z"])).toBe(
+      "7 Jul 2017 11:59–15:59 UTC",
+    );
+    expect(formatLoadedSpan(["2017-07-03T11:00:00Z", "2017-07-07T23:59:00Z"])).toBe(
+      "3 Jul 2017 11:00 – 7 Jul 2017 23:59 UTC",
+    );
   });
 
   it("shows timings under a millisecond as <1 ms", () => {

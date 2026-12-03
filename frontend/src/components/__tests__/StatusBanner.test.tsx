@@ -33,6 +33,11 @@ describe("StatusBanner", () => {
     expect(banner).toHaveTextContent("OpenRouter 429: rate limited");
   });
 
+  it("names an unexpected error as Internal error", () => {
+    render(<StatusBanner result={{ ...llmFailedResult, stage: "internal", error: "internal error: RuntimeError: x" }} />);
+    expect(screen.getByRole("status")).toHaveTextContent("Internal error");
+  });
+
   it("names a failure before the model call as Setup", () => {
     render(<StatusBanner result={{ ...llmFailedResult, stage: null, error: "boom" }} />);
     expect(screen.getByRole("status")).toHaveTextContent("Setup");

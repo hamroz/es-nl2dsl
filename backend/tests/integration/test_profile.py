@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+from datetime import datetime
+from pathlib import Path
+
 import pytest
 from elasticsearch import AsyncElasticsearch
 
 from es_nl2dsl.indices import IndexConfig
+from es_nl2dsl.ingest.cic import iter_docs
 from es_nl2dsl.schema.profile import build_profile
 
 pytestmark = pytest.mark.integration
@@ -38,3 +42,7 @@ async def test_build_profile_on_fixture(
     ts = profile.field("@timestamp")
     assert ts is not None and ts.kind == "date" and ts.top_values == []
     assert profile.field("nope") is None
+    # the loaded span is the min/max @timestamp of the ingested fixture rows
+    fixture = Path(__file__).resolve().parents[3] / "data" / "fixtures" / "cic_fixture.csv"
+    stamps = [datetime.fromisoformat(doc["@timestamp"]) for _, doc in iter_docs(fixture)]
+    assert profile.time_span == (min(stamps), max(stamps))

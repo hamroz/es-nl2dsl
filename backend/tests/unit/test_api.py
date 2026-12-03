@@ -1,9 +1,17 @@
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
 from _gen_support import profile, settings
+from elastic_transport import ApiResponseMeta, HttpHeaders, NodeConfig
+from elasticsearch import (
+    ApiError,
+    AuthenticationException,
+    AuthorizationException,
+    NotFoundError,
+)
 from elasticsearch import ConnectionError as ESConnectionError
 from fastapi.testclient import TestClient
 
@@ -18,6 +26,11 @@ from es_nl2dsl.generation.pipeline import (
 from es_nl2dsl.indices import IndexConfig
 from es_nl2dsl.schema.profile import IndexProfile
 
+LOADED = (
+    datetime(2017, 7, 7, 11, 59, 10, tzinfo=UTC),
+    datetime(2017, 7, 7, 15, 59, 50, tzinfo=UTC),
+)
+
 
 class FakeCache:
     def __init__(self, error: Exception | None = None) -> None:
@@ -26,7 +39,20 @@ class FakeCache:
     async def get(self, cfg: IndexConfig) -> IndexProfile:
         if self.error is not None:
             raise self.error
-        return profile().model_copy(update={"index": cfg.name, "doc_count": 191033})
+        return profile().model_copy(
+            update={"index": cfg.name, "doc_count": 191033, "time_span": LOADED}
+        )
+
+
+def _api_error(cls: type[ApiError], status: int, message: str) -> ApiError:
+    meta = ApiResponseMeta(
+        status=status,
+        http_version="1.1",
+        headers=HttpHeaders(),
+        duration=0.0,
+        node=NodeConfig("http", "localhost", 9200),
+    )
+    return cls(message, meta, {"error": message})
 
 
 class FakePipeline:
@@ -77,7 +103,57 @@ def test_indices_lists_cic() -> None:
     (item,) = [i for i in r.json() if i["name"] == "cic-ids2017"]
     assert item["doc_count"] == 191033
     assert item["data_span"] == ["2017-07-03T11:00:00Z", "2017-07-08T00:00:00Z"]
+    assert item["loaded_span"] == ["2017-07-07T11:59:10Z", "2017-07-07T15:59:50Z"]
     assert item["description"]
+
+
+def test_indices_loaded_span_null_when_unknown() -> None:
+    class EmptyCache(FakeCache):
+        async def get(self, cfg: IndexConfig) -> IndexProfile:
+            return profile().model_copy(update={"index": cfg.name, "doc_count": 0})
+
+    (item,) = _client(cache=EmptyCache()).get("/indices").json()
+    assert item["loaded_span"] is None
+
+
+_MISSING = "Index cic-ids2017 has no data yet: run `make fixture` or `es-nl2dsl ingest cic`"
+_REJECTED = "Elasticsearch rejected the reader credentials; re-run setup"
+
+
+@pytest.mark.parametrize("path", ["/indices", "/indices/cic-ids2017/profile"])
+@pytest.mark.parametrize(
+    ("error", "status", "message"),
+    [
+        (_api_error(NotFoundError, 404, "index_not_found_exception"), 409, _MISSING),
+        (_api_error(AuthenticationException, 401, "security_exception"), 502, _REJECTED),
+        (_api_error(AuthorizationException, 403, "security_exception"), 502, _REJECTED),
+        (_api_error(ApiError, 500, "internal"), 503, "Elasticsearch unavailable"),
+        (ESConnectionError("refused"), 503, "Elasticsearch unavailable"),
+    ],
+)
+def test_es_errors_are_reported_honestly(
+    path: str, error: Exception, status: int, message: str
+) -> None:
+    r = _client(cache=FakeCache(error)).get(path)
+    assert r.status_code == status
+    assert r.json() == {"detail": message}
+
+
+def test_unexpected_error_is_json_500_with_cors_headers() -> None:
+    app = create_app(settings())
+    app.dependency_overrides[get_profile_cache] = lambda: FakeCache(RuntimeError("bug"))
+    r = TestClient(app).get("/indices", headers={"Origin": "http://localhost:3000"})
+    assert r.status_code == 500
+    assert r.json() == {"detail": "Internal server error"}
+    assert r.headers["access-control-allow-origin"] == "http://localhost:3000"
+
+
+def test_openapi_documents_es_error_statuses() -> None:
+    spec = create_app(settings()).openapi()
+    for path in ("/indices", "/indices/{name}/profile"):
+        assert {"409", "502", "503"} <= set(spec["paths"][path]["get"]["responses"])
+    assert "404" in spec["paths"]["/indices/{name}/profile"]["get"]["responses"]
+    assert "loaded_span" in spec["components"]["schemas"]["IndexSummary"]["properties"]
 
 
 def test_indices_503_when_es_down() -> None:

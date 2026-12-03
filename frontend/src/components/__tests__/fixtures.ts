@@ -8,6 +8,7 @@ export const cicIndex: IndexSummary = {
   description: "CIC-IDS2017 network flows",
   doc_count: 2830743,
   data_span: ["2017-07-03T11:00:00Z", "2017-07-08T00:00:00Z"],
+  loaded_span: ["2017-07-07T11:59:10Z", "2017-07-07T15:59:50Z"],
 };
 
 const llm: NonNullable<GenerationResult["llm"]> = {

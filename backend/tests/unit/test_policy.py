@@ -376,3 +376,53 @@ def test_size_cap(profile: IndexProfile, cfg: IndexConfig) -> None:
     assert failed(validate_query(make(size=5000), profile, cfg)) == ["size_cap"]
     assert validate_query(make(size=1000), profile, cfg).passed
     assert validate_query(make(size=None), profile, cfg).passed
+
+
+LOADED = (
+    datetime(2017, 7, 7, 11, 59, 10, tzinfo=UTC),
+    datetime(2017, 7, 7, 15, 59, 50, tzinfo=UTC),
+)
+
+
+def test_overlap_uses_the_loaded_span_when_profiled(
+    profile: IndexProfile, cfg: IndexConfig
+) -> None:
+    loaded = profile.model_copy(update={"time_span": LOADED})
+    # Monday is inside the configured span but holds no loaded documents
+    monday = make(
+        time_range={
+            "gte": datetime(2017, 7, 3, 12, tzinfo=UTC),
+            "lte": datetime(2017, 7, 3, 20, tzinfo=UTC),
+        }
+    )
+    assert validate_query(monday, profile, cfg).passed  # config span only
+    report = validate_query(monday, loaded, cfg)
+    assert failed(report) == ["time_window_overlaps_data"]
+    assert detail(report, "time_window_overlaps_data") == (
+        "Data covers 2017-07-07 11:59 to 2017-07-07 15:59 (UTC); "
+        "the requested window does not overlap it."
+    )
+
+
+def test_loaded_span_bounds_are_inclusive(profile: IndexProfile, cfg: IndexConfig) -> None:
+    loaded = profile.model_copy(update={"time_span": LOADED})
+    end_touch = make(time_range={"gte": LOADED[1], "lte": datetime(2017, 7, 7, 20, tzinfo=UTC)})
+    start_touch = make(time_range={"gte": datetime(2017, 7, 7, 9, tzinfo=UTC), "lte": LOADED[0]})
+    assert validate_query(end_touch, loaded, cfg).passed
+    assert validate_query(start_touch, loaded, cfg).passed
+    after = make(
+        time_range={
+            "gte": datetime(2017, 7, 7, 15, 59, 51, tzinfo=UTC),
+            "lte": datetime(2017, 7, 7, 20, tzinfo=UTC),
+        }
+    )
+    assert failed(validate_query(after, loaded, cfg)) == ["time_window_overlaps_data"]
+
+
+def test_default_window_still_uses_config_span(profile: IndexProfile, cfg: IndexConfig) -> None:
+    # benchmark parity: the default window comes from the config, not the loaded data
+    q, applied = apply_default_window(make(time_range=None), cfg)
+    assert applied and q.time_range is not None
+    assert (q.time_range.gte, q.time_range.lte) == (SPAN_START, SPAN_END)
+    loaded = profile.model_copy(update={"time_span": LOADED})
+    assert validate_query(q, loaded, cfg).passed

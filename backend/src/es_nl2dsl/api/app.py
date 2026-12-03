@@ -5,10 +5,17 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from typing import Annotated, Any
 
-from elasticsearch import ApiError, TransportError
+from elasticsearch import (
+    ApiError,
+    AuthenticationException,
+    AuthorizationException,
+    NotFoundError,
+    TransportError,
+)
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from es_nl2dsl import __version__
 from es_nl2dsl.api.deps import (
@@ -34,10 +41,63 @@ from es_nl2dsl.schema.profile import IndexProfile, ProfileCache
 logger = logging.getLogger(__name__)
 
 _ES_DOWN = "Elasticsearch unavailable"
-_ERRORS: dict[int | str, dict[str, Any]] = {
-    404: {"model": ErrorDetail},
-    503: {"model": ErrorDetail},
+_ES_AUTH = "Elasticsearch rejected the reader credentials; re-run setup"
+# Errors from talking to Elasticsearch, shared by /indices and /indices/{name}/profile.
+_ES_ERRORS: dict[int | str, dict[str, Any]] = {
+    409: {
+        "model": ErrorDetail,
+        "description": "The index is configured but does not exist in Elasticsearch yet.",
+    },
+    502: {"model": ErrorDetail, "description": "Elasticsearch rejected the reader user."},
+    503: {"model": ErrorDetail, "description": "Elasticsearch is unreachable or failing."},
 }
+_ERRORS: dict[int | str, dict[str, Any]] = {404: {"model": ErrorDetail}, **_ES_ERRORS}
+
+
+def _es_error(e: ApiError | TransportError, index: str) -> HTTPException:
+    """Say what went wrong: a missing index (409), rejected credentials (502), or
+    Elasticsearch down or failing (503). 404 stays reserved for an index name that is
+    not configured at all."""
+    if isinstance(e, NotFoundError):
+        return HTTPException(
+            status_code=409,
+            detail=f"Index {index} has no data yet: run `make fixture` or `es-nl2dsl ingest cic`",
+        )
+    if isinstance(e, (AuthenticationException, AuthorizationException)):
+        return HTTPException(status_code=502, detail=_ES_AUTH)
+    return HTTPException(status_code=503, detail=_ES_DOWN)
+
+
+class InternalErrorMiddleware:
+    """Turn an unhandled exception into ``500 {"detail": "Internal server error"}``.
+
+    Added before ``CORSMiddleware`` so it runs inside it and the 500 still carries CORS
+    headers (Starlette's own 500 handler sits outside every middleware, so a browser would
+    only see a CORS failure)."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        started = False
+
+        async def tracking_send(message: Message) -> None:
+            nonlocal started
+            if message["type"] == "http.response.start":
+                started = True
+            await send(message)
+
+        try:
+            await self.app(scope, receive, tracking_send)
+        except Exception:
+            logger.exception("unhandled error on %s %s", scope.get("method"), scope.get("path"))
+            if started:
+                raise
+            response = JSONResponse(status_code=500, content={"detail": "Internal server error"})
+            await response(scope, receive, send)
 
 
 def _find_index(name: str, configs: list[IndexConfig]) -> IndexConfig:
@@ -68,6 +128,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(title="es-nl2dsl", version=__version__, lifespan=lifespan)
     app.state.settings = cfg_settings
+    app.add_middleware(InternalErrorMiddleware)  # first added = innermost: inside CORS
     app.add_middleware(
         CORSMiddleware,
         allow_origins=cfg_settings.cors_origins,
@@ -79,26 +140,27 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def health() -> dict[str, str]:  # pyright: ignore[reportUnusedFunction]
         return {"status": "ok", "version": __version__}
 
-    @app.get("/indices", responses={503: {"model": ErrorDetail}})
+    @app.get("/indices", responses=_ES_ERRORS)
     async def list_indices(  # pyright: ignore[reportUnusedFunction]
         configs: Annotated[list[IndexConfig], Depends(get_index_configs)],
         cache: Annotated[ProfileCache, Depends(get_profile_cache)],
     ) -> list[IndexSummary]:
         out: list[IndexSummary] = []
-        try:
-            for cfg in configs:
+        for cfg in configs:
+            try:
                 profile = await cache.get(cfg)
-                out.append(
-                    IndexSummary(
-                        name=cfg.name,
-                        description=cfg.description,
-                        doc_count=profile.doc_count,
-                        data_span=cfg.data_span,
-                    )
+            except (ApiError, TransportError) as e:
+                logger.warning("indices: elasticsearch error on %s: %s", cfg.name, e)
+                raise _es_error(e, cfg.name) from e
+            out.append(
+                IndexSummary(
+                    name=cfg.name,
+                    description=cfg.description,
+                    doc_count=profile.doc_count,
+                    data_span=cfg.data_span,
+                    loaded_span=profile.time_span,
                 )
-        except (ApiError, TransportError) as e:
-            logger.warning("indices: elasticsearch error: %s", e)
-            raise HTTPException(status_code=503, detail=_ES_DOWN) from e
+            )
         return out
 
     @app.get("/indices/{name}/profile", responses=_ERRORS)
@@ -112,7 +174,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             return await cache.get(cfg)
         except (ApiError, TransportError) as e:
             logger.warning("profile %s: elasticsearch error: %s", name, e)
-            raise HTTPException(status_code=503, detail=_ES_DOWN) from e
+            raise _es_error(e, cfg.name) from e
 
     @app.get("/models")
     def list_models(  # pyright: ignore[reportUnusedFunction]

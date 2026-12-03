@@ -46,3 +46,26 @@ def test_field_without_note_omits_note_part() -> None:
     system = build_messages("q", profile(), cfg)[0]["content"]
     assert "- dst_port (numeric)\n" in system
     assert "- attack_type (keyword); values: BENIGN, Bot, PortScan" in system
+
+
+def test_prompt_tells_the_model_the_capture_local_offset() -> None:
+    system = build_messages("Show bot traffic on Friday morning", profile(), cic_cfg())[0][
+        "content"
+    ]
+    assert (
+        "Analysts usually mean capture-local time (UTC-03:00) when they say morning/afternoon "
+        "or give clock times without a zone; convert to UTC for time_range "
+        "(for example, 09:00 local is 12:00 UTC)." in system
+    )
+
+
+def test_prompt_without_local_offset_has_no_local_time_rule() -> None:
+    cfg = cic_cfg().model_copy(update={"local_utc_offset": None})
+    system = build_messages("q", profile(), cfg)[0]["content"]
+    assert "capture-local" not in system
+
+
+def test_local_offset_example_handles_positive_offsets() -> None:
+    cfg = cic_cfg().model_copy(update={"local_utc_offset": "+05:30"})
+    system = build_messages("q", profile(), cfg)[0]["content"]
+    assert "(UTC+05:30)" in system and "09:00 local is 03:30 UTC" in system

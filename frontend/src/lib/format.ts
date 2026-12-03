@@ -23,6 +23,19 @@ export function formatSpan(span: readonly [string, string]): string {
   return `${text} (UTC)`;
 }
 
+/**
+ * The span of the documents actually loaded, both ends inclusive, to the minute, e.g.
+ * "7 Jul 2017 11:59–15:59 UTC" or "3 Jul 2017 11:00 – 7 Jul 2017 23:59 UTC".
+ */
+export function formatLoadedSpan(span: readonly [string, string]): string {
+  const start = new Date(span[0]);
+  const last = new Date(span[1]);
+  const day = (x: Date) => `${x.getUTCDate()} ${MONTHS[x.getUTCMonth()]} ${x.getUTCFullYear()}`;
+  const time = (x: Date) => x.toISOString().slice(11, 16);
+  if (day(start) === day(last)) return `${day(start)} ${time(start)}–${time(last)} UTC`;
+  return `${day(start)} ${time(start)} – ${day(last)} ${time(last)} UTC`;
+}
+
 export function formatCount(n: number): string {
   return n.toLocaleString("en-US");
 }

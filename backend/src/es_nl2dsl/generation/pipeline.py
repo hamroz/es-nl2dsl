@@ -3,7 +3,9 @@
 ``Pipeline.run`` returns a ``GenerationResult`` for every outcome of the run itself (LLM
 failure, unparseable output, abstention, policy block, execution failure) and does not
 raise for them. Two exceptions, both raised *before* any work starts: an unknown index
-name or an unknown model id raises ``KeyError`` (the API maps it to 404/422).
+name or an unknown model id raises ``KeyError`` (the API maps it to 404/422). Any other,
+unexpected exception is logged and returned as ``failed`` with ``stage="internal"``, keeping
+whatever the run had produced so far (timings, the model response and its raw text).
 """
 
 from __future__ import annotations
@@ -32,7 +34,7 @@ from es_nl2dsl.schema.profile import IndexProfile
 logger = logging.getLogger(__name__)
 
 GenerationStatus = Literal["ok", "abstained", "blocked", "failed"]
-Stage = Literal["llm", "parse", "policy", "execute"]
+Stage = Literal["llm", "parse", "policy", "execute", "internal"]
 
 _ERROR_MAX = 300
 
@@ -55,7 +57,8 @@ class Timings(BaseModel):
 class GenerationResult(BaseModel):
     """Outcome of one run. ``stage`` is set when ``status`` is ``failed`` or ``blocked``,
     except for a failure to build the schema/profile before the model is called, which
-    is ``failed`` with ``stage=None``."""
+    is ``failed`` with ``stage=None``. ``stage="internal"`` marks an unexpected error (a bug),
+    wherever it happened."""
 
     status: GenerationStatus
     stage: Stage | None = None
@@ -71,6 +74,16 @@ class GenerationResult(BaseModel):
     error: str | None = None
     llm: LLMResponse | None = None
     timings: Timings = Timings()
+
+
+class _Progress:
+    """What a run has produced so far, so an unexpected error can still report it."""
+
+    def __init__(self) -> None:
+        self.started = time.perf_counter()
+        self.timings = Timings()
+        self.llm: LLMResponse | None = None
+        self.raw_output: str | None = None
 
 
 class ProfileSource(Protocol):
@@ -144,16 +157,22 @@ class Pipeline:
         model = next((m for m in load_models(self._settings) if m.id == model_id), None)
         if model is None:
             raise UnknownModelError(f"unknown model: {model_id}")
+        progress = _Progress()
         try:
-            return await self._run(question, index, model_id, cfg, model, execute, size)
+            return await self._run(question, index, model_id, cfg, model, execute, size, progress)
         except Exception as e:  # last resort: a run must never crash the caller or a benchmark
             logger.exception("unexpected error in generation pipeline")
+            progress.timings.total_ms = _ms(progress.started)
             return GenerationResult(
                 status="failed",
+                stage="internal",
                 question=question,
                 index=index,
                 model_id=model_id,
                 error=_short(f"internal error: {type(e).__name__}: {e}"),
+                raw_output=progress.raw_output,
+                llm=progress.llm,
+                timings=progress.timings,
             )
 
     async def _run(
@@ -165,10 +184,10 @@ class Pipeline:
         model: ModelConfig,
         execute: bool,
         size: int,
+        progress: _Progress,
     ) -> GenerationResult:
-
-        started = time.perf_counter()
-        timings = Timings()
+        started = progress.started
+        timings = progress.timings
 
         def finish(status: GenerationStatus, **fields: Any) -> GenerationResult:
             timings.total_ms = _ms(started)
@@ -207,6 +226,7 @@ class Pipeline:
             return finish("failed", stage="llm", error=_short(e.message))
         timings.llm_ms = _ms(t)
         raw = resp.content
+        progress.llm, progress.raw_output = resp, raw
 
         # 3. parse
         try:

@@ -42,14 +42,18 @@ function isGenerationResult(x: unknown): x is GenerationResult {
   );
 }
 
+function isSpan(x: unknown): x is [string, string] {
+  return Array.isArray(x) && x.length === 2 && x.every((s) => typeof s === "string");
+}
+
 function toIndex(x: unknown): IndexSummary {
   const span = isObject(x) ? x.data_span : undefined;
+  const loaded = isObject(x) ? x.loaded_span : undefined;
   if (
     !isObject(x) ||
     typeof x.name !== "string" ||
-    !Array.isArray(span) ||
-    span.length !== 2 ||
-    !span.every((s) => typeof s === "string")
+    !isSpan(span) ||
+    (loaded != null && !isSpan(loaded))
   ) {
     throw new Error(`malformed index summary: ${JSON.stringify(x)}`);
   }
@@ -58,6 +62,7 @@ function toIndex(x: unknown): IndexSummary {
     description: typeof x.description === "string" ? x.description : "",
     doc_count: typeof x.doc_count === "number" ? x.doc_count : 0,
     data_span: [span[0], span[1]],
+    loaded_span: loaded == null ? null : [loaded[0], loaded[1]],
   };
 }
 

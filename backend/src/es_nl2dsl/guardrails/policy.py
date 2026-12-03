@@ -54,6 +54,9 @@ def _utc(dt: datetime) -> datetime:
 def apply_default_window(q: GeneratedQuery, cfg: IndexConfig) -> tuple[GeneratedQuery, bool]:
     """Fill a missing or half-open time range from ``cfg.data_span``.
 
+    Deliberately the configured span, not the loaded one: the benchmark compiles gold and
+    predicted queries with this same default, and a wider window does not change the hits.
+
     Returns the (possibly new) query and whether a default was applied.
     """
     start, end = _utc(cfg.data_span[0]), _utc(cfg.data_span[1])
@@ -224,7 +227,9 @@ def _check_known_values(q: GeneratedQuery, profile: IndexProfile) -> Check:
     return Check(name="known_values", passed=True, detail="ok")
 
 
-def _check_window(q: GeneratedQuery, cfg: IndexConfig) -> list[Check]:
+def _check_window(
+    q: GeneratedQuery, cfg: IndexConfig, loaded_span: tuple[datetime, datetime] | None
+) -> list[Check]:
     tr = q.time_range
     gte = _utc(tr.gte) if tr and tr.gte else None
     lte = _utc(tr.lte) if tr and tr.lte else None
@@ -258,18 +263,23 @@ def _check_window(q: GeneratedQuery, cfg: IndexConfig) -> list[Check]:
         )
     )
 
-    start, end = _utc(cfg.data_span[0]), _utc(cfg.data_span[1])
-    # Data span is half-open: [start, end). Window bounds are inclusive.
-    overlaps = (gte is None or gte < end) and (lte is None or lte >= start)
-    last_day = (end - timedelta(microseconds=1)).date()
+    if loaded_span is not None:
+        # What is actually in the index: [first, last] document time, both inclusive.
+        start, last = _utc(loaded_span[0]), _utc(loaded_span[1])
+        overlaps = (gte is None or gte <= last) and (lte is None or lte >= start)
+        covers = f"{start:%Y-%m-%d %H:%M} to {last:%Y-%m-%d %H:%M}"
+    else:
+        # Configured span is half-open: [start, end). Window bounds are inclusive.
+        start, end = _utc(cfg.data_span[0]), _utc(cfg.data_span[1])
+        overlaps = (gte is None or gte < end) and (lte is None or lte >= start)
+        covers = f"{start.date()} to {(end - timedelta(microseconds=1)).date()}"
     checks.append(
         Check(
             name="time_window_overlaps_data",
             passed=overlaps,
             detail="ok"
             if overlaps
-            else f"Data covers {start.date()} to {last_day} (UTC); "
-            "the requested window does not overlap it.",
+            else f"Data covers {covers} (UTC); the requested window does not overlap it.",
         )
     )
     return checks
@@ -288,14 +298,15 @@ def validate_query(q: GeneratedQuery, profile: IndexProfile, cfg: IndexConfig) -
     ``q.time_range`` is read as given: the caller applies ``apply_default_window`` first.
     ``time_window_present`` fails when the range is missing or has an open bound; the
     ``valid``, ``max`` and ``overlaps`` checks evaluate whichever bounds exist and pass when
-    they cannot apply. A field that fails ``fields_known`` is skipped by ``field_types`` and
-    ``known_values`` so it is reported once.
+    they cannot apply. ``overlaps`` compares against the data actually loaded
+    (``profile.time_span``) when known, else against ``cfg.data_span``. A field that fails
+    ``fields_known`` is skipped by ``field_types`` and ``known_values`` so it is reported once.
     """
     checks = [
         _check_fields_known(q, profile),
         _check_field_types(q, profile),
         _check_known_values(q, profile),
-        *_check_window(q, cfg),
+        *_check_window(q, cfg, profile.time_span),
         _check_size(q, cfg),
     ]
     return PolicyReport(checks=checks)

@@ -168,6 +168,7 @@ RANGE_NO_BOUNDS = {
             id="terms-empty",
         ),
         pytest.param(ir_json(reasoning="x" * 2001), id="reasoning-too-long"),
+        pytest.param(ir_json(size=-1), id="negative-size"),
         pytest.param(
             ir_json(time_range={"gte": "2017-07-07T09:00:00", "lte": "2017-07-07T15:00:00Z"}),
             id="time-without-timezone",
@@ -352,9 +353,19 @@ async def test_unexpected_exception_is_logged_and_returned_as_failed(
 ) -> None:
     pipeline, _, _ = make_pipeline([ir_json()], executor=StubExecutor(RuntimeError("kaboom")))
     r = await pipeline.run(QUESTION, "cic-ids2017", "deepseek")
-    assert r.status == "failed" and r.stage is None
+    assert r.status == "failed" and r.stage == "internal"
     assert r.error == "internal error: RuntimeError: kaboom"
+    # what the run produced before the error is kept
+    assert r.raw_output == ir_json() and r.llm is not None
+    assert r.timings.total_ms > 0 and r.timings.total_ms >= r.timings.llm_ms
     assert any(rec.exc_info and "kaboom" in str(rec.exc_info[1]) for rec in caplog.records)
+
+
+async def test_internal_error_before_the_model_call_has_no_model_fields() -> None:
+    pipeline, _, _ = make_pipeline([ir_json()], cache=StubCache(RuntimeError("profile bug")))
+    r = await pipeline.run(QUESTION, "cic-ids2017", "deepseek")
+    assert (r.status, r.stage) == ("failed", "internal")
+    assert r.llm is None and r.raw_output is None
 
 
 async def test_stray_key_error_is_not_reported_as_unknown_index() -> None:

@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import time
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any, Literal, cast
 
 from elasticsearch import AsyncElasticsearch
@@ -50,6 +50,9 @@ class IndexProfile(BaseModel):
     doc_count: int
     fields: list[FieldInfo]
     built_at: datetime
+    # Earliest and latest value of the index's time field in the loaded documents (both
+    # inclusive, UTC). None when the index is empty or has no such date field.
+    time_span: tuple[datetime, datetime] | None = None
 
     def field(self, name: str) -> FieldInfo | None:
         for f in self.fields:
@@ -102,6 +105,14 @@ def _terms_size(f: tuple[str, FieldKind], cardinality: int, threshold: int) -> i
     return None  # high-cardinality numeric, text, date, boolean: no terms agg
 
 
+_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
+
+
+def _epoch_ms(v: Any) -> datetime | None:
+    """A ``stats`` min/max on a date field (epoch milliseconds, or None when no docs)."""
+    return None if v is None else _EPOCH + timedelta(milliseconds=round(float(v)))
+
+
 def _bucket_value(key: Any) -> str | int | float:
     if isinstance(key, bool):
         return int(key)
@@ -127,18 +138,24 @@ async def build_profile(es: AsyncElasticsearch, cfg: IndexConfig) -> IndexProfil
     agg_fields: list[tuple[str, FieldKind]] = [
         (n, k) for n, _, k in kinds if k in ("keyword", "ip", "numeric")
     ]
+    has_time = any(n == cfg.time_field and k == "date" for n, _, k in kinds)
+    aggs: dict[str, Any] = {
+        f"c{i}": {"cardinality": {"field": n, "precision_threshold": max(3000, threshold)}}
+        for i, (n, _) in enumerate(agg_fields)
+    }
+    if has_time:
+        aggs["span"] = {"stats": {"field": cfg.time_field}}  # min/max of the loaded data
     cardinalities: dict[str, int] = {}
-    if agg_fields:
-        resp = await es.search(
-            index=cfg.name,
-            size=0,
-            aggs={
-                f"c{i}": {"cardinality": {"field": n, "precision_threshold": max(3000, threshold)}}
-                for i, (n, _) in enumerate(agg_fields)
-            },
-        )
+    time_span: tuple[datetime, datetime] | None = None
+    if aggs:
+        resp = await es.search(index=cfg.name, size=0, aggs=aggs)
         for i, (n, _) in enumerate(agg_fields):
             cardinalities[n] = int(resp["aggregations"][f"c{i}"]["value"])
+        if has_time:
+            span = resp["aggregations"]["span"]
+            lo, hi = _epoch_ms(span["min"]), _epoch_ms(span["max"])
+            if lo is not None and hi is not None:
+                time_span = (lo, hi)
 
     term_aggs: dict[str, tuple[str, dict[str, Any]]] = {}
     for i, (n, k) in enumerate(agg_fields):
@@ -169,7 +186,11 @@ async def build_profile(es: AsyncElasticsearch, cfg: IndexConfig) -> IndexProfil
         )
     logger.info("profiled %s: %d docs, %d fields", cfg.name, doc_count, len(fields))
     return IndexProfile(
-        index=cfg.name, doc_count=doc_count, fields=fields, built_at=datetime.now(UTC)
+        index=cfg.name,
+        doc_count=doc_count,
+        fields=fields,
+        built_at=datetime.now(UTC),
+        time_span=time_span,
     )
 
 

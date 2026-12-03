@@ -23,6 +23,7 @@ const STAGE_LABELS: Record<string, string> = {
   parse: "Reading model output",
   policy: "Checking the query",
   execute: "Running the query",
+  internal: "Internal error",
 };
 
 /** `null` means the run failed before the model was called (loading the index profile). */

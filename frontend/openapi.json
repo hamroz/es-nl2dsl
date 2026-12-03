@@ -478,6 +478,7 @@
           "size": {
             "anyOf": [
               {
+                "minimum": 0.0,
                 "type": "integer"
               },
               {
@@ -521,7 +522,7 @@
         "type": "object"
       },
       "GenerationResult": {
-        "description": "Outcome of one run. ``stage`` is set when ``status`` is ``failed`` or ``blocked``,\nexcept for a failure to build the schema/profile before the model is called, which\nis ``failed`` with ``stage=None``.",
+        "description": "Outcome of one run. ``stage`` is set when ``status`` is ``failed`` or ``blocked``,\nexcept for a failure to build the schema/profile before the model is called, which\nis ``failed`` with ``stage=None``. ``stage=\"internal\"`` marks an unexpected error (a bug),\nwherever it happened.",
         "properties": {
           "checks": {
             "default": [],
@@ -619,7 +620,8 @@
                   "llm",
                   "parse",
                   "policy",
-                  "execute"
+                  "execute",
+                  "internal"
                 ],
                 "type": "string"
               },
@@ -692,6 +694,29 @@
           "index": {
             "title": "Index",
             "type": "string"
+          },
+          "time_span": {
+            "anyOf": [
+              {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  {
+                    "format": "date-time",
+                    "type": "string"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time Span"
           }
         },
         "required": [
@@ -729,6 +754,29 @@
             "title": "Doc Count",
             "type": "integer"
           },
+          "loaded_span": {
+            "anyOf": [
+              {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  {
+                    "format": "date-time",
+                    "type": "string"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Loaded Span"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -738,7 +786,8 @@
           "name",
           "description",
           "doc_count",
-          "data_span"
+          "data_span",
+          "loaded_span"
         ],
         "title": "IndexSummary",
         "type": "object"
@@ -1256,6 +1305,26 @@
             },
             "description": "Successful Response"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "The index is configured but does not exist in Elasticsearch yet."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Elasticsearch rejected the reader user."
+          },
           "503": {
             "content": {
               "application/json": {
@@ -1264,7 +1333,7 @@
                 }
               }
             },
-            "description": "Service Unavailable"
+            "description": "Elasticsearch is unreachable or failing."
           }
         },
         "summary": "List Indices"
@@ -1305,6 +1374,16 @@
             },
             "description": "Not Found"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "The index is configured but does not exist in Elasticsearch yet."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -1315,6 +1394,16 @@
             },
             "description": "Validation Error"
           },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Elasticsearch rejected the reader user."
+          },
           "503": {
             "content": {
               "application/json": {
@@ -1323,7 +1412,7 @@
                 }
               }
             },
-            "description": "Service Unavailable"
+            "description": "Elasticsearch is unreachable or failing."
           }
         },
         "summary": "Index Profile"

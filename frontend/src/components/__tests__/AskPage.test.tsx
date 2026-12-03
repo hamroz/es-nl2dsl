@@ -89,4 +89,18 @@ describe("AskPage", () => {
 
     await waitFor(() => expect(screen.getByRole("button", { name: "Ask" })).toBeEnabled());
   });
+
+  it("describes the selected index with the span of the loaded data", async () => {
+    mocks.loadOptions.mockResolvedValue({ kind: "result", result: { indices: [cicIndex], models } });
+    render(<AskPage />);
+    expect(await screen.findByText(/data loaded: 7 Jul 2017 11:59–15:59 UTC/)).toBeInTheDocument();
+    expect(screen.queryByText(/3–7 Jul 2017/)).not.toBeInTheDocument();
+  });
+
+  it("says when an index has no data loaded", async () => {
+    const empty = { ...cicIndex, doc_count: 0, loaded_span: null };
+    mocks.loadOptions.mockResolvedValue({ kind: "result", result: { indices: [empty], models } });
+    render(<AskPage />);
+    expect(await screen.findByText(/no data loaded yet/)).toBeInTheDocument();
+  });
 });

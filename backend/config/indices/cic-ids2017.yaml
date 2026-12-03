@@ -9,6 +9,8 @@ data_span:
   - "2017-07-03T11:00:00Z"
   - "2017-07-08T00:00:00Z"
 reference_now: "2017-07-07T21:00:00Z"
+# The capture's local time (New Brunswick, ADT). Analysts' clock times mean this zone.
+local_utc_offset: "-03:00"
 policy:
   max_window_days: 90
   max_size: 1000

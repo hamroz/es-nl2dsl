@@ -15,7 +15,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import type { AskInput } from "@/lib/api/ask";
 import type { IndexSummary, ModelSummary } from "@/lib/api/client";
-import { formatCount, formatSpan } from "@/lib/format";
+import { formatCount, formatLoadedSpan, formatSpan } from "@/lib/format";
 
 const labelClass = "text-xs font-medium text-muted-foreground";
 
@@ -36,6 +36,15 @@ export function AskForm({
   const [question, setQuestion] = useState("");
 
   const selected = indices.find((i) => i.name === index);
+  // What is actually in the index, not the configured span (that one only sets the default
+  // time window, which the result view describes when it is applied).
+  const spanText = !selected
+    ? ""
+    : selected.loaded_span
+      ? `data loaded: ${formatLoadedSpan(selected.loaded_span)}`
+      : selected.doc_count === 0
+        ? "no data loaded yet"
+        : `configured span: ${formatSpan(selected.data_span)}`;
   const canSubmit = !running && question.trim() !== "" && index !== "" && model !== "";
 
   function submit() {
@@ -110,8 +119,7 @@ export function AskForm({
       </div>
       {selected ? (
         <p className="text-xs text-muted-foreground">
-          {selected.description} · {formatCount(selected.doc_count)} documents ·{" "}
-          {formatSpan(selected.data_span)}
+          {selected.description} · {formatCount(selected.doc_count)} documents · {spanText}
         </p>
       ) : null}
       <div className="flex flex-col gap-1">

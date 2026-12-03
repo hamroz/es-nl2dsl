@@ -106,6 +106,32 @@ describe("loadOptions", () => {
     expect(await loadOptions()).toEqual({ kind: "result", result: { indices: [cicIndex], models } });
   });
 
+  it("accepts an index with no loaded data (loaded_span null or absent)", async () => {
+    const empty = { ...cicIndex, doc_count: 0, loaded_span: null };
+    const older: Record<string, unknown> = { ...cicIndex };
+    delete older.loaded_span; // an API from before loaded_span existed
+    mockRoutes([empty, older], []);
+    expect(await loadOptions()).toEqual({
+      kind: "result",
+      result: { indices: [empty, { ...older, loaded_span: null }], models: [] },
+    });
+  });
+
+  it.each([
+    [409, "Index cic-ids2017 has no data yet: run `make fixture` or `es-nl2dsl ingest cic`"],
+    [502, "Elasticsearch rejected the reader credentials; re-run setup"],
+    [503, "Elasticsearch unavailable"],
+    [500, "Internal server error"],
+  ])("shows the /indices error detail on %i", async (status, detail) => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (req: Request) =>
+        req.url.endsWith("/indices") ? respond(status, { detail }) : respond(200, []),
+      ),
+    );
+    expect(await loadOptions()).toEqual({ kind: "error", message: detail });
+  });
+
   it("reports an index without a data span as unexpected", async () => {
     const logged = vi.spyOn(console, "error").mockImplementation(() => {});
     mockRoutes([{ name: "x", description: "", doc_count: 1 }], []);
