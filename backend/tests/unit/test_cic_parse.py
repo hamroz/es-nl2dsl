@@ -4,7 +4,9 @@ import csv
 from datetime import UTC, datetime
 from pathlib import Path
 
-from es_nl2dsl.ingest.cic import iter_docs, parse_row, parse_timestamp
+import pytest
+
+from es_nl2dsl.ingest.cic import MalformedRowError, iter_docs, parse_row, parse_timestamp
 from es_nl2dsl.ingest.fixture import generate_fixture
 
 DEFAULTS: dict[str, str] = {
@@ -125,3 +127,16 @@ def test_fixture_is_parseable(tmp_path: Path) -> None:
     attacks = {doc["attack_type"] for doc in docs}
     assert {"BENIGN", "DDoS", "PortScan", "Bot", "DoS Hulk"} <= attacks
     assert any("flow_bytes_per_s" not in doc for doc in docs)  # Infinity rows
+
+
+def test_malformed_row_error_names_file_and_row(tmp_path: Path) -> None:
+    path = tmp_path / "bad.csv"
+    generate_fixture(path, rows=50)
+    lines = path.read_text(encoding="latin-1").splitlines()
+    cells = lines[3].split(",")
+    cells[6] = "not-a-timestamp"  # " Timestamp" column
+    lines[3] = ",".join(cells)
+    path.write_text("\n".join(lines) + "\n", encoding="latin-1")
+    with pytest.raises(MalformedRowError) as exc:
+        list(iter_docs(path))
+    assert "bad.csv" in str(exc.value) and "row 4" in str(exc.value)

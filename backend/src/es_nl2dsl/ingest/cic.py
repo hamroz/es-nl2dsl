@@ -69,6 +69,10 @@ _TIMESTAMP_FORMATS = ("%d/%m/%Y %H:%M:%S", "%d/%m/%Y %H:%M")
 _LOCAL_UTC_OFFSET = timedelta(hours=3)  # capture clock is UTC-3
 
 
+class MalformedRowError(ValueError):
+    """A CSV row that cannot be parsed; the message names the file and row number."""
+
+
 class IngestStats(BaseModel):
     read: int = 0
     indexed: int = 0
@@ -151,7 +155,13 @@ def _iter_rows(path: Path) -> Iterator[tuple[str, dict[str, Any] | None]]:
         reader = csv.reader(f)
         header = [h.strip() for h in next(reader)]
         for index, values in enumerate(reader):
-            doc = parse_row(dict(zip(header, values, strict=False)))
+            try:
+                doc = parse_row(dict(zip(header, values, strict=False)))
+            except (KeyError, ValueError, OverflowError) as e:
+                # reader.line_num counts the header as row 1
+                raise MalformedRowError(
+                    f"{path.name}: row {reader.line_num}: malformed row ({e!r})"
+                ) from e
             yield (_doc_id(doc, index), doc) if doc else ("", None)
 
 

@@ -12,7 +12,7 @@ _REPO_DIR = _BACKEND_DIR.parent
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_prefix="", extra="ignore")
+    model_config = SettingsConfigDict(env_file=_REPO_DIR / ".env", env_prefix="", extra="ignore")
 
     es_url: str = "http://localhost:9200"
     es_admin_user: str = "elastic"
@@ -26,6 +26,18 @@ class Settings(BaseSettings):
     benchmark_dir: Path = _REPO_DIR / "benchmark"
     data_dir: Path = _REPO_DIR / "data"
     enable_fake_model: bool = False
+
+
+class _DataDirSettings(BaseSettings):
+    """Just ``data_dir``, so commands that never touch Elasticsearch need no credentials."""
+
+    model_config = SettingsConfigDict(env_file=_REPO_DIR / ".env", env_prefix="", extra="ignore")
+
+    data_dir: Path = _REPO_DIR / "data"
+
+
+def resolve_data_dir() -> Path:
+    return _DataDirSettings().data_dir
 
 
 @cache

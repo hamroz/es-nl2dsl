@@ -128,7 +128,20 @@ class OpenAICompatClient:
         choices = d.get("choices")
         if not isinstance(choices, list) or not choices:
             raise LLMError("response has no choices", status=200)
-        choice = cast(dict[str, Any], cast(list[Any], choices)[0])
+        try:
+            return self._parse_choice(d, cast(list[Any], choices)[0], model, latency_ms)
+        except (ValueError, TypeError, AttributeError) as e:  # incl. pydantic ValidationError
+            raise LLMError(
+                f"malformed response from {model.model}: {type(e).__name__}: {str(e)[:200]}",
+                status=200,
+                retryable=False,
+            ) from e
+
+    @staticmethod
+    def _parse_choice(
+        d: dict[str, Any], first: Any, model: ModelConfig, latency_ms: float
+    ) -> LLMResponse:
+        choice = cast(dict[str, Any], first)
         message = cast(dict[str, Any], choice.get("message") or {})
         raw_usage = cast(dict[str, Any], d.get("usage") or {})
         details = cast(dict[str, Any], raw_usage.get("completion_tokens_details") or {})

@@ -244,3 +244,21 @@ def test_smoke_with_key_prints_provider_and_cost(capsys: pytest.CaptureFixture[s
     code = main(["--smoke"], settings=_settings(KEY))
     out = capsys.readouterr().out
     assert code == 0 and "DeepInfra" in out and "0.00042" in out and KEY not in out
+
+
+@pytest.mark.parametrize(
+    "patch",
+    [
+        {"provider": 123},
+        {"choices": [{"message": {"content": ["a", "b"]}, "finish_reason": "stop"}]},
+        {"usage": {"prompt_tokens": "lots", "completion_tokens": 1}},
+        {"usage": {"prompt_tokens": 1, "completion_tokens": [1]}},
+    ],
+)
+@respx.mock
+async def test_malformed_shapes_in_200_become_llm_error(patch: dict[str, Any]) -> None:
+    respx.post(URL).mock(return_value=httpx.Response(200, json={**OK, **patch}))
+    with pytest.raises(LLMError) as exc:
+        await _client().complete_json(MSGS, SCHEMA, MODEL)
+    assert exc.value.status == 200 and exc.value.retryable is False
+    assert len(respx.calls) == 1  # not retried

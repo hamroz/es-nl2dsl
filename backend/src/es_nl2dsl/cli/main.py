@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Annotated
 
@@ -8,11 +9,11 @@ import typer
 from elasticsearch import AsyncElasticsearch
 
 from es_nl2dsl import __version__
-from es_nl2dsl.config import get_settings
+from es_nl2dsl.config import get_settings, resolve_data_dir
 from es_nl2dsl.es.client import make_client
 from es_nl2dsl.es.setup import CIC_TEMPLATE, ensure_setup
 from es_nl2dsl.indices import list_index_configs
-from es_nl2dsl.ingest.cic import IngestStats, ingest_csv
+from es_nl2dsl.ingest.cic import IngestStats, MalformedRowError, ingest_csv
 from es_nl2dsl.ingest.fixture import generate_fixture
 from es_nl2dsl.logging import setup_logging
 
@@ -61,6 +62,17 @@ def _report(stats: IngestStats) -> None:
     typer.echo(
         f"read={stats.read} indexed={stats.indexed} skipped={stats.skipped} errors={stats.errors}"
     )
+    if stats.errors > 0:
+        raise typer.Exit(code=1)
+
+
+def _run_ingest(paths: list[Path], index: str) -> None:
+    try:
+        stats = asyncio.run(_ingest(paths, index))
+    except MalformedRowError as e:
+        typer.echo(f"error: {e}", err=True)
+        raise typer.Exit(code=1) from e
+    _report(stats)
 
 
 @ingest_app.command()
@@ -69,8 +81,11 @@ def cic(
     index: str = "cic-ids2017",
 ) -> None:
     """Ingest one or more CIC-IDS2017 CSV files."""
+    if not fnmatchcase(index, "cic-ids2017*"):
+        typer.echo(f"error: --index must match 'cic-ids2017*', got {index!r}", err=True)
+        raise typer.Exit(code=2)
     setup_logging()
-    _report(asyncio.run(_ingest(csv_files, index)))
+    _run_ingest(csv_files, index)
 
 
 @ingest_app.command()
@@ -80,9 +95,9 @@ def fixture(
 ) -> None:
     """Ingest the synthetic fixture into cic-ids2017."""
     setup_logging()
-    path = get_settings().data_dir / "fixtures" / "cic_fixture.csv"
+    path = resolve_data_dir() / "fixtures" / "cic_fixture.csv"
     if regenerate:
         generate_fixture(path)
         typer.echo(f"wrote {path}")
     if not no_ingest:
-        _report(asyncio.run(_ingest([path], "cic-ids2017")))
+        _run_ingest([path], "cic-ids2017")
