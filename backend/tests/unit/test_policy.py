@@ -195,6 +195,27 @@ def test_term_type_mismatches_fail(profile: IndexProfile, cfg: IndexConfig) -> N
     )
     report = validate_query(q, profile, cfg)
     assert failed(report) == ["field_types"]
+    d = detail(report, "field_types")
+    assert d.count("does not fit") == 3
+    assert '"http"' in d and '"yes"' in d and "value True" in d
+
+
+@pytest.mark.parametrize("bad", ["nan", "inf", "-inf", "1_000", " 80", "80 ", "0x10", "", "1e999"])
+def test_non_plain_numeric_strings_fail(profile: IndexProfile, cfg: IndexConfig, bad: str) -> None:
+    for leaf in (term("dst_port", bad), rng("dst_port", gte=bad)):
+        report = validate_query(make(where=where(filter=[leaf])), profile, cfg)
+        assert failed(report) == ["field_types"], bad
+
+
+def test_non_finite_float_fails(profile: IndexProfile, cfg: IndexConfig) -> None:
+    q = make(where=where(filter=[term("dst_port", float("inf"))]))
+    assert failed(validate_query(q, profile, cfg)) == ["field_types"]
+
+
+@pytest.mark.parametrize("ok", ["80", "-1", "1.5", "+2", "1e3", ".5"])
+def test_plain_numeric_strings_pass(profile: IndexProfile, cfg: IndexConfig, ok: str) -> None:
+    q = make(where=where(filter=[term("dst_port", ok), rng("dst_port", gte=ok)]))
+    assert validate_query(q, profile, cfg).passed
 
 
 def test_sort_on_boolean_fails(profile: IndexProfile, cfg: IndexConfig) -> None:
@@ -228,7 +249,8 @@ def test_terms_values_are_each_checked(profile: IndexProfile, cfg: IndexConfig) 
     report = validate_query(q, profile, cfg)
     assert failed(report) == ["known_values"]
     d = detail(report, "known_values")
-    assert "Nonsense" in d and "Bot is" not in d
+    assert "Nonsense" in d and '"Bot" is not a value' not in d
+    assert d.count("is not a value") == 1
 
 
 def test_no_close_match_lists_real_values(profile: IndexProfile, cfg: IndexConfig) -> None:

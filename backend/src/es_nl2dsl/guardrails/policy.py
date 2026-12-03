@@ -7,7 +7,10 @@ from __future__ import annotations
 
 import difflib
 import ipaddress
+import math
+import re
 from datetime import UTC, datetime, timedelta
+from typing import TypeGuard
 
 from pydantic import BaseModel
 
@@ -75,19 +78,19 @@ def _leaves(q: GeneratedQuery) -> list[Leaf]:
     return out
 
 
-def _is_number(v: object) -> bool:
+_DECIMAL = re.compile(r"[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?")
+
+
+def _is_number(v: object) -> TypeGuard[int | float]:
     return isinstance(v, (int, float)) and not isinstance(v, bool)
 
 
 def _as_float(v: object) -> float | None:
-    if _is_number(v):
-        return float(v)  # type: ignore[arg-type]
-    if isinstance(v, str):
-        try:
-            return float(v)
-        except ValueError:
-            return None
-    return None
+    """Finite number from an int/float or a plain decimal string; otherwise None."""
+    if not (_is_number(v) or (isinstance(v, str) and _DECIMAL.fullmatch(v))):
+        return None
+    f = float(v)
+    return f if math.isfinite(f) else None
 
 
 def _is_iso(v: object) -> bool:
