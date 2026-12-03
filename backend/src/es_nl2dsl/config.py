@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     benchmark_dir: Path = _REPO_DIR / "benchmark"
     data_dir: Path = _REPO_DIR / "data"
     enable_fake_model: bool = False
+    cors_origins: list[str] = ["http://localhost:3000"]
 
     @field_validator("openrouter_api_key")
     @classmethod

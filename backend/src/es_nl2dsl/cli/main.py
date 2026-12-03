@@ -152,3 +152,16 @@ def ask(
         render_result(result, Console())
     if result.status in ("blocked", "failed"):
         raise typer.Exit(code=1)
+
+
+@app.command()
+def serve(
+    host: str = "127.0.0.1",
+    port: int = 8000,
+    reload: Annotated[bool, typer.Option(help="Auto-reload on code changes.")] = False,
+) -> None:
+    """Run the HTTP API."""
+    import uvicorn
+
+    setup_logging()
+    uvicorn.run("es_nl2dsl.api.app:create_app", factory=True, host=host, port=port, reload=reload)

@@ -1,0 +1,1348 @@
+{
+  "components": {
+    "schemas": {
+      "AskRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "index": {
+            "title": "Index",
+            "type": "string"
+          },
+          "model_id": {
+            "title": "Model Id",
+            "type": "string"
+          },
+          "question": {
+            "maxLength": 2000,
+            "minLength": 3,
+            "title": "Question",
+            "type": "string"
+          },
+          "size": {
+            "default": 20,
+            "maximum": 1000.0,
+            "minimum": 1.0,
+            "title": "Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "question",
+          "index",
+          "model_id"
+        ],
+        "title": "AskRequest",
+        "type": "object"
+      },
+      "BoolInner": {
+        "additionalProperties": false,
+        "description": "Second (innermost) bool level: leaves only.",
+        "properties": {
+          "filter": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "exists": "#/components/schemas/ExistsFilter",
+                  "range": "#/components/schemas/RangeFilter",
+                  "term": "#/components/schemas/TermFilter",
+                  "terms": "#/components/schemas/TermsFilter"
+                },
+                "propertyName": "kind"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/TermFilter"
+                },
+                {
+                  "$ref": "#/components/schemas/TermsFilter"
+                },
+                {
+                  "$ref": "#/components/schemas/RangeFilter"
+                },
+                {
+                  "$ref": "#/components/schemas/ExistsFilter"
+                }
+              ]
+            },
+            "title": "Filter",
+            "type": "array"
+          },
+          "kind": {
+            "const": "bool",
+            "title": "Kind",
+            "type": "string"
+          },
+          "minimum_should_match": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minimum Should Match"
+          },
+          "must_not": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "exists": "#/components/schemas/ExistsFilter",
+                  "range": "#/components/schemas/RangeFilter",
+                  "term": "#/components/schemas/TermFilter",
+                  "terms": "#/components/schemas/TermsFilter"
+                },
+                "propertyName": "kind"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/TermFilter"
+                },
+                {
+                  "$ref": "#/components/schemas/TermsFilter"
+                },
+                {
+                  "$ref": "#/components/schemas/RangeFilter"
+                },
+                {
+                  "$ref": "#/components/schemas/ExistsFilter"
+                }
+              ]
+            },
+            "title": "Must Not",
+            "type": "array"
+          },
+          "should": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "exists": "#/components/schemas/ExistsFilter",
+                  "range": "#/components/schemas/RangeFilter",
+                  "term": "#/components/schemas/TermFilter",
+                  "terms": "#/components/schemas/TermsFilter"
+                },
+                "propertyName": "kind"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/TermFilter"
+                },
+                {
+                  "$ref": "#/components/schemas/TermsFilter"
+                },
+                {
+                  "$ref": "#/components/schemas/RangeFilter"
+                },
+                {
+                  "$ref": "#/components/schemas/ExistsFilter"
+                }
+              ]
+            },
+            "title": "Should",
+            "type": "array"
+          }
+        },
+        "required": [
+          "kind",
+          "filter",
+          "should",
+          "must_not",
+          "minimum_should_match"
+        ],
+        "title": "BoolInner",
+        "type": "object"
+      },
+      "BoolOuter": {
+        "additionalProperties": false,
+        "description": "Top-level bool: leaves or one nested BoolInner. Depth is capped at 2.",
+        "properties": {
+          "filter": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "bool": "#/components/schemas/BoolInner",
+                  "exists": "#/components/schemas/ExistsFilter",
+                  "range": "#/components/schemas/RangeFilter",
+                  "term": "#/components/schemas/TermFilter",
+                  "terms": "#/components/schemas/TermsFilter"
+                },
+                "propertyName": "kind"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/TermFilter"
+                },
+                {
+                  "$ref": "#/components/schemas/TermsFilter"
+                },
+                {
+                  "$ref": "#/components/schemas/RangeFilter"
+                },
+                {
+                  "$ref": "#/components/schemas/ExistsFilter"
+                },
+                {
+                  "$ref": "#/components/schemas/BoolInner"
+                }
+              ]
+            },
+            "title": "Filter",
+            "type": "array"
+          },
+          "minimum_should_match": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minimum Should Match"
+          },
+          "must_not": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "bool": "#/components/schemas/BoolInner",
+                  "exists": "#/components/schemas/ExistsFilter",
+                  "range": "#/components/schemas/RangeFilter",
+                  "term": "#/components/schemas/TermFilter",
+                  "terms": "#/components/schemas/TermsFilter"
+                },
+                "propertyName": "kind"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/TermFilter"
+                },
+                {
+                  "$ref": "#/components/schemas/TermsFilter"
+                },
+                {
+                  "$ref": "#/components/schemas/RangeFilter"
+                },
+                {
+                  "$ref": "#/components/schemas/ExistsFilter"
+                },
+                {
+                  "$ref": "#/components/schemas/BoolInner"
+                }
+              ]
+            },
+            "title": "Must Not",
+            "type": "array"
+          },
+          "should": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "bool": "#/components/schemas/BoolInner",
+                  "exists": "#/components/schemas/ExistsFilter",
+                  "range": "#/components/schemas/RangeFilter",
+                  "term": "#/components/schemas/TermFilter",
+                  "terms": "#/components/schemas/TermsFilter"
+                },
+                "propertyName": "kind"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/TermFilter"
+                },
+                {
+                  "$ref": "#/components/schemas/TermsFilter"
+                },
+                {
+                  "$ref": "#/components/schemas/RangeFilter"
+                },
+                {
+                  "$ref": "#/components/schemas/ExistsFilter"
+                },
+                {
+                  "$ref": "#/components/schemas/BoolInner"
+                }
+              ]
+            },
+            "title": "Should",
+            "type": "array"
+          }
+        },
+        "required": [
+          "filter",
+          "should",
+          "must_not",
+          "minimum_should_match"
+        ],
+        "title": "BoolOuter",
+        "type": "object"
+      },
+      "Check": {
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "passed": {
+            "title": "Passed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "passed",
+          "detail"
+        ],
+        "title": "Check",
+        "type": "object"
+      },
+      "ErrorDetail": {
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "ErrorDetail",
+        "type": "object"
+      },
+      "ExecutionResult": {
+        "properties": {
+          "blocked": {
+            "title": "Blocked",
+            "type": "boolean"
+          },
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/Check"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "hits": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Hits",
+            "type": "array"
+          },
+          "took_ms": {
+            "title": "Took Ms",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "hits",
+          "took_ms",
+          "checks",
+          "blocked"
+        ],
+        "title": "ExecutionResult",
+        "type": "object"
+      },
+      "ExistsFilter": {
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "title": "Field",
+            "type": "string"
+          },
+          "kind": {
+            "const": "exists",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "field"
+        ],
+        "title": "ExistsFilter",
+        "type": "object"
+      },
+      "FieldInfo": {
+        "properties": {
+          "cardinality": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cardinality"
+          },
+          "enumerable": {
+            "title": "Enumerable",
+            "type": "boolean"
+          },
+          "es_type": {
+            "title": "Es Type",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "keyword",
+              "ip",
+              "numeric",
+              "date",
+              "boolean",
+              "text"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "top_values": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                }
+              ]
+            },
+            "title": "Top Values",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "es_type",
+          "kind",
+          "top_values",
+          "cardinality",
+          "enumerable"
+        ],
+        "title": "FieldInfo",
+        "type": "object"
+      },
+      "GeneratedQuery": {
+        "additionalProperties": false,
+        "properties": {
+          "abstain": {
+            "title": "Abstain",
+            "type": "boolean"
+          },
+          "abstain_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Abstain Reason"
+          },
+          "fields": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fields"
+          },
+          "reasoning": {
+            "maxLength": 2000,
+            "title": "Reasoning",
+            "type": "string"
+          },
+          "size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size"
+          },
+          "sort": {
+            "items": {
+              "$ref": "#/components/schemas/SortSpec"
+            },
+            "title": "Sort",
+            "type": "array"
+          },
+          "time_range": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TimeRange"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "where": {
+            "$ref": "#/components/schemas/BoolOuter"
+          }
+        },
+        "required": [
+          "reasoning",
+          "abstain",
+          "abstain_reason",
+          "time_range",
+          "where",
+          "size",
+          "sort",
+          "fields"
+        ],
+        "title": "GeneratedQuery",
+        "type": "object"
+      },
+      "GenerationResult": {
+        "description": "Outcome of one run. ``stage`` is set when ``status`` is ``failed`` or ``blocked``,\nexcept for a failure to build the schema/profile before the model is called, which\nis ``failed`` with ``stage=None``.",
+        "properties": {
+          "checks": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Check"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "default_window_applied": {
+            "default": false,
+            "title": "Default Window Applied",
+            "type": "boolean"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "es_query": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Es Query"
+          },
+          "execution": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExecutionResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "index": {
+            "title": "Index",
+            "type": "string"
+          },
+          "ir": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GeneratedQuery"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "llm": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LLMResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "model_id": {
+            "title": "Model Id",
+            "type": "string"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          },
+          "raw_output": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Raw Output"
+          },
+          "stage": {
+            "anyOf": [
+              {
+                "enum": [
+                  "llm",
+                  "parse",
+                  "policy",
+                  "execute"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stage"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "abstained",
+              "blocked",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "timings": {
+            "$ref": "#/components/schemas/Timings",
+            "default": {
+              "execute_ms": 0.0,
+              "llm_ms": 0.0,
+              "total_ms": 0.0,
+              "validate_ms": 0.0
+            }
+          }
+        },
+        "required": [
+          "status",
+          "question",
+          "index",
+          "model_id"
+        ],
+        "title": "GenerationResult",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "IndexProfile": {
+        "properties": {
+          "built_at": {
+            "format": "date-time",
+            "title": "Built At",
+            "type": "string"
+          },
+          "doc_count": {
+            "title": "Doc Count",
+            "type": "integer"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/FieldInfo"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "index": {
+            "title": "Index",
+            "type": "string"
+          }
+        },
+        "required": [
+          "index",
+          "doc_count",
+          "fields",
+          "built_at"
+        ],
+        "title": "IndexProfile",
+        "type": "object"
+      },
+      "IndexSummary": {
+        "properties": {
+          "data_span": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "format": "date-time",
+                "type": "string"
+              }
+            ],
+            "title": "Data Span",
+            "type": "array"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "doc_count": {
+            "title": "Doc Count",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "doc_count",
+          "data_span"
+        ],
+        "title": "IndexSummary",
+        "type": "object"
+      },
+      "LLMResponse": {
+        "properties": {
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Usd"
+          },
+          "finish_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finish Reason"
+          },
+          "latency_ms": {
+            "title": "Latency Ms",
+            "type": "number"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider"
+          },
+          "usage": {
+            "$ref": "#/components/schemas/Usage"
+          }
+        },
+        "required": [
+          "content",
+          "model",
+          "provider",
+          "usage",
+          "cost_usd",
+          "latency_ms",
+          "finish_reason"
+        ],
+        "title": "LLMResponse",
+        "type": "object"
+      },
+      "ModelSummary": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "provider_order": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Provider Order",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "model",
+          "provider_order"
+        ],
+        "title": "ModelSummary",
+        "type": "object"
+      },
+      "RangeFilter": {
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "title": "Field",
+            "type": "string"
+          },
+          "gt": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gt"
+          },
+          "gte": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gte"
+          },
+          "kind": {
+            "const": "range",
+            "title": "Kind",
+            "type": "string"
+          },
+          "lt": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lt"
+          },
+          "lte": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lte"
+          }
+        },
+        "required": [
+          "kind",
+          "field",
+          "gte",
+          "gt",
+          "lte",
+          "lt"
+        ],
+        "title": "RangeFilter",
+        "type": "object"
+      },
+      "SortSpec": {
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "title": "Field",
+            "type": "string"
+          },
+          "order": {
+            "enum": [
+              "asc",
+              "desc"
+            ],
+            "title": "Order",
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "order"
+        ],
+        "title": "SortSpec",
+        "type": "object"
+      },
+      "TermFilter": {
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "title": "Field",
+            "type": "string"
+          },
+          "kind": {
+            "const": "term",
+            "title": "Kind",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "kind",
+          "field",
+          "value"
+        ],
+        "title": "TermFilter",
+        "type": "object"
+      },
+      "TermsFilter": {
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "title": "Field",
+            "type": "string"
+          },
+          "kind": {
+            "const": "terms",
+            "title": "Kind",
+            "type": "string"
+          },
+          "values": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                }
+              ]
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Values",
+            "type": "array"
+          }
+        },
+        "required": [
+          "kind",
+          "field",
+          "values"
+        ],
+        "title": "TermsFilter",
+        "type": "object"
+      },
+      "TimeRange": {
+        "additionalProperties": false,
+        "properties": {
+          "gte": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gte"
+          },
+          "lte": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lte"
+          }
+        },
+        "required": [
+          "gte",
+          "lte"
+        ],
+        "title": "TimeRange",
+        "type": "object"
+      },
+      "Timings": {
+        "properties": {
+          "execute_ms": {
+            "default": 0.0,
+            "title": "Execute Ms",
+            "type": "number"
+          },
+          "llm_ms": {
+            "default": 0.0,
+            "title": "Llm Ms",
+            "type": "number"
+          },
+          "total_ms": {
+            "default": 0.0,
+            "title": "Total Ms",
+            "type": "number"
+          },
+          "validate_ms": {
+            "default": 0.0,
+            "title": "Validate Ms",
+            "type": "number"
+          }
+        },
+        "title": "Timings",
+        "type": "object"
+      },
+      "Usage": {
+        "properties": {
+          "completion_tokens": {
+            "title": "Completion Tokens",
+            "type": "integer"
+          },
+          "prompt_tokens": {
+            "title": "Prompt Tokens",
+            "type": "integer"
+          },
+          "reasoning_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoning Tokens"
+          }
+        },
+        "required": [
+          "prompt_tokens",
+          "completion_tokens"
+        ],
+        "title": "Usage",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "title": "es-nl2dsl",
+    "version": "0.1.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/ask": {
+      "post": {
+        "operationId": "ask_ask_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AskRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenerationResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenerationResult"
+                }
+              }
+            },
+            "description": "The LLM provider call failed."
+          }
+        },
+        "summary": "Ask"
+      }
+    },
+    "/health": {
+      "get": {
+        "operationId": "health_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Health Health Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Health"
+      }
+    },
+    "/indices": {
+      "get": {
+        "operationId": "list_indices_indices_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/IndexSummary"
+                  },
+                  "title": "Response List Indices Indices Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "List Indices"
+      }
+    },
+    "/indices/{name}/profile": {
+      "get": {
+        "operationId": "index_profile_indices__name__profile_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IndexProfile"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Index Profile"
+      }
+    },
+    "/models": {
+      "get": {
+        "operationId": "list_models_models_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ModelSummary"
+                  },
+                  "title": "Response List Models Models Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Models"
+      }
+    }
+  }
+}

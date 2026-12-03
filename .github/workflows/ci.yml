@@ -19,6 +19,11 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run pyright
       - run: uv run pytest
+      - name: OpenAPI drift check
+        run: |
+          uv run python -m es_nl2dsl.api.export_openapi "$RUNNER_TEMP/openapi.json"
+          diff -u ../frontend/openapi.json "$RUNNER_TEMP/openapi.json" \
+            || { echo "frontend/openapi.json is stale: run 'make openapi' and commit it"; exit 1; }
 
   integration:
     runs-on: ubuntu-latest
