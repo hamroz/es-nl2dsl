@@ -312,7 +312,7 @@ export interface components {
             model: string;
             /** Provider */
             provider: string | null;
-            usage: components["schemas"]["Usage"];
+            usage: components["schemas"]["Usage"] | null;
         };
         /** ModelSummary */
         ModelSummary: {

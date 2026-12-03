@@ -56,14 +56,21 @@ export function AskPage() {
   async function ask(req: AskInput) {
     setRunning(true);
     setAskError(null);
-    const out = await askQuestion(req);
-    if (out.kind === "result") {
-      setResult(out.result);
-    } else {
+    try {
+      const out = await askQuestion(req);
+      if (out.kind === "result") {
+        setResult(out.result);
+      } else {
+        setResult(null);
+        setAskError(out.message);
+      }
+    } catch (e) {
+      console.error("ask failed", e);
       setResult(null);
-      setAskError(out.message);
+      setAskError("Something went wrong in the web app. See the browser console for details.");
+    } finally {
+      setRunning(false);
     }
-    setRunning(false);
   }
 
   const dataSpan = result ? options?.indices.find((i) => i.name === result.index)?.data_span : undefined;

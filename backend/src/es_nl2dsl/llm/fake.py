@@ -8,7 +8,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
 
-from es_nl2dsl.llm.base import LLMResponse, Usage
+from es_nl2dsl.llm.base import LLMResponse
 from es_nl2dsl.llm.models import ModelConfig
 
 logger = logging.getLogger(__name__)
@@ -51,8 +51,8 @@ class FakeLLMClient:
             content=content,
             model=model.model,
             provider="fake",
-            usage=Usage(prompt_tokens=0, completion_tokens=0),
-            cost_usd=0.0,
+            usage=None,  # no tokens are counted, so none are reported
+            cost_usd=None,
             latency_ms=0.0,
             finish_reason="stop",
         )

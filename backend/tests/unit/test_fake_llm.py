@@ -103,7 +103,9 @@ async def test_fake_client_returns_scripted() -> None:
     r1 = await client.complete_json([{"role": "user", "content": "q"}], {}, FAKE)
     r2 = await client.complete_json([{"role": "user", "content": "q"}], {}, FAKE)
     assert (r1.content, r2.content) == ("one", "two")
-    assert r1.provider == "fake" and r1.usage.prompt_tokens == 0
+    assert r1.provider == "fake"
+    # the fake counts no tokens and costs nothing: report None, not zeros
+    assert r1.usage is None and r1.cost_usd is None
 
     fn = FakeLLMClient(lambda msgs: msgs[-1]["content"].upper())
     r = await fn.complete_json([{"role": "user", "content": "abc"}], {}, FAKE)

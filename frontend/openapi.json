@@ -791,7 +791,14 @@
             "title": "Provider"
           },
           "usage": {
-            "$ref": "#/components/schemas/Usage"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Usage"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [

@@ -20,7 +20,7 @@ class LLMResponse(BaseModel):
     content: str
     model: str
     provider: str | None
-    usage: Usage
+    usage: Usage | None  # None when the client has no token counts (the fake model)
     cost_usd: float | None
     latency_ms: float
     finish_reason: str | None

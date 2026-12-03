@@ -181,15 +181,16 @@ class OpenAICompatClient:
                     raise
                 await self._sleep(_BACKOFF_S * 2**attempt)
                 continue
+            usage = result.usage
             logger.info(
-                "llm call model=%s provider=%s latency_ms=%.0f prompt_tokens=%d "
-                "completion_tokens=%d reasoning_tokens=%s cost_usd=%s finish=%s",
+                "llm call model=%s provider=%s latency_ms=%.0f prompt_tokens=%s "
+                "completion_tokens=%s reasoning_tokens=%s cost_usd=%s finish=%s",
                 result.model,
                 result.provider,
                 result.latency_ms,
-                result.usage.prompt_tokens,
-                result.usage.completion_tokens,
-                result.usage.reasoning_tokens,
+                usage.prompt_tokens if usage else None,
+                usage.completion_tokens if usage else None,
+                usage.reasoning_tokens if usage else None,
                 result.cost_usd,
                 result.finish_reason,
             )

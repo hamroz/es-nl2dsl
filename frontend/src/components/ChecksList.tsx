@@ -27,7 +27,7 @@ export function ChecksList({ checks }: { checks: Check[] }) {
             <span id={`${id}-${i}`} className="w-56 shrink-0 font-medium">
               {checkLabel(c.name)}
             </span>
-            <span className="text-muted-foreground">{c.detail}</span>
+            <span className="min-w-0 flex-1 wrap-anywhere text-muted-foreground">{c.detail}</span>
           </li>
         ))}
       </ul>

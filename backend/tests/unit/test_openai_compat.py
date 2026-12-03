@@ -95,6 +95,7 @@ async def test_parses_content_provider_usage_cost() -> None:
     respx.post(URL).mock(return_value=httpx.Response(200, json=OK))
     r = await _client().complete_json(MSGS, SCHEMA, MODEL)
     assert r.content == '{"a":1}' and r.provider == "X" and r.model == "deepseek/x"
+    assert r.usage is not None
     assert (r.usage.prompt_tokens, r.usage.completion_tokens, r.usage.reasoning_tokens) == (
         11,
         7,
@@ -113,7 +114,8 @@ async def test_null_content_on_length_maps_to_empty_string() -> None:
     del body["usage"]["completion_tokens_details"]
     respx.post(URL).mock(return_value=httpx.Response(200, json=body))
     r = await _client().complete_json(MSGS, SCHEMA, MODEL)
-    assert r.content == "" and r.finish_reason == "length" and r.usage.reasoning_tokens is None
+    assert r.content == "" and r.finish_reason == "length"
+    assert r.usage is not None and r.usage.reasoning_tokens is None
 
 
 @respx.mock

@@ -12,7 +12,7 @@ export function RunFooter({ result }: { result: GenerationResult }) {
   if (llm?.provider) fields.push(["Provider", llm.provider]);
   if (timings.llm_ms > 0) fields.push(["LLM time", formatMs(timings.llm_ms)]);
   if (timings.total_ms > 0) fields.push(["Total time", formatMs(timings.total_ms)]);
-  if (llm) {
+  if (llm?.usage) {
     const u = llm.usage;
     let tokens = `${formatCount(u.prompt_tokens)} in / ${formatCount(u.completion_tokens)} out`;
     if (u.reasoning_tokens != null) tokens += ` (${formatCount(u.reasoning_tokens)} reasoning)`;

@@ -88,9 +88,19 @@ export function AskForm({
               <SelectValue />
             </SelectTrigger>
           </div>
-          <SelectContent>
+          {/* The list may grow wider than the trigger so full model names stay readable;
+              the trigger itself shows just the id (from `items`). */}
+          <SelectContent
+            alignItemWithTrigger={false}
+            align="start"
+            className="w-auto max-w-[min(36rem,var(--available-width))] min-w-(--anchor-width)"
+          >
             {models.map((m) => (
-              <SelectItem key={m.id} value={m.id}>
+              <SelectItem
+                key={m.id}
+                value={m.id}
+                title={m.model !== m.id ? `${m.id}: ${m.model}` : m.id}
+              >
                 {m.id}
                 {m.model !== m.id ? <span className="text-muted-foreground">{m.model}</span> : null}
               </SelectItem>

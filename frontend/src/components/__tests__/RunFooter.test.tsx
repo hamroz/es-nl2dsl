@@ -40,4 +40,17 @@ describe("RunFooter", () => {
     expect(footer).not.toHaveTextContent("$");
     expect(footer).toHaveTextContent("812 ms");
   });
+
+  it("hides tokens and cost for the fake model, which reports neither", () => {
+    const result = {
+      ...okResult,
+      model_id: "fake",
+      llm: { ...okResult.llm!, model: "fake", provider: "fake", usage: null, cost_usd: null },
+    };
+    render(<RunFooter result={result} />);
+    const footer = screen.getByRole("region", { name: "Run details" });
+    expect(footer).not.toHaveTextContent("Tokens");
+    expect(footer).not.toHaveTextContent("Cost");
+    expect(footer).toHaveTextContent("Provider");
+  });
 });

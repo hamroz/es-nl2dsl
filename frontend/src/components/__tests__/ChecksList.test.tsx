@@ -27,4 +27,10 @@ describe("ChecksList", () => {
     const { container } = render(<ChecksList checks={[]} />);
     expect(container).toBeEmptyDOMElement();
   });
+
+  it("lets long unbroken details wrap instead of overflowing", () => {
+    const long = "x".repeat(300);
+    render(<ChecksList checks={[{ name: "known_values", passed: false, detail: long }]} />);
+    expect(screen.getByText(long)).toHaveClass("min-w-0", "wrap-anywhere");
+  });
 });
