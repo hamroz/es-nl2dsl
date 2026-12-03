@@ -80,9 +80,9 @@ def _admin_required() -> Generator[None]:
 
 @app.command()
 def setup() -> None:
-    """Create or update the read-only Elasticsearch role and user."""
+    """Create or update the read-only Elasticsearch role and user, and the CIC index template."""
     setup_logging()
-    with _admin_required():
+    with _settings_required(), _admin_required():
         lines = asyncio.run(_setup())
     for line in lines:
         typer.echo(line)

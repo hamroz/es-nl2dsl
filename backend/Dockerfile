@@ -18,4 +18,5 @@ USER app
 EXPOSE 8000
 HEALTHCHECK --interval=10s --timeout=5s --retries=12 \
   CMD ["python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
-CMD ["uvicorn", "es_nl2dsl.api.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000"]
+# `serve` sets up logging before starting uvicorn.
+CMD ["es-nl2dsl", "serve", "--host", "0.0.0.0", "--port", "8000"]

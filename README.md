@@ -18,11 +18,15 @@ make fixture             # load the synthetic fixture (about 3000 flows)
 `make fixture` runs as the `tools` service, the only container besides `setup` that gets the Elasticsearch admin password; the API runs with the reader user only.
 
 API on `http://localhost:8000` (`/docs` for the OpenAPI UI). Everything binds to localhost only.
-To try it without an OpenRouter key, set `ENABLE_FAKE_MODEL=true` in `.env` (canned answers).
+To try it without an OpenRouter key, set `ENABLE_FAKE_MODEL=true` in `.env` and pick the `fake`
+model. It knows three questions: "Show bot traffic on Friday morning", "Show port scan flows"
+and "What's the weather today?".
 
-Real data: `es-nl2dsl ingest cic <csv>` (CIC-IDS2017 CSV files).
+Real data: put CIC-IDS2017 CSV files in `data/raw/`, then `make ingest-cic CSV='data/raw/*.csv'`
+(or `es-nl2dsl ingest cic <csv>` outside Docker).
 
-More in [`docs/`](docs/).
+Design spec, including parts not built yet:
+[`docs/superpowers/specs/2026-12-03-es-nl2dsl-rebuild-design.md`](docs/superpowers/specs/2026-12-03-es-nl2dsl-rebuild-design.md).
 
 ## Results
 

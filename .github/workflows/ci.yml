@@ -60,3 +60,14 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+
+  docker-build:
+    # A fresh clone must build every image (catches Dockerfile/lockfile breaks).
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Placeholder .env (build only; compose refuses to load without these)
+        run: printf 'ES_ADMIN_PASSWORD=x\nES_READER_PASSWORD=x\n' > .env
+      - run: docker compose -f deploy/docker-compose.yml --env-file .env config --quiet
+      - run: docker compose -f deploy/docker-compose.yml --env-file .env build

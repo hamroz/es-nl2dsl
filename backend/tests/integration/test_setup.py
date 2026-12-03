@@ -15,11 +15,14 @@ TEST_INDEX = "cic-ids2017-test"
 async def test_ensure_setup_is_idempotent(
     es_admin: AsyncElasticsearch, settings: Settings, configs: list[IndexConfig]
 ) -> None:
+    # a role left by an older setup that granted `cluster: monitor` is replaced on re-run
+    await es_admin.security.put_role(name="nl2dsl_read", cluster=["monitor"])
     await ensure_setup(es_admin, settings, configs)
     second = await ensure_setup(es_admin, settings, configs)
     assert second
     assert all(action.startswith("updated ") for action in second)
     role = await es_admin.security.get_role(name="nl2dsl_read")
+    assert role["nl2dsl_read"]["cluster"] == []
     privileges = role["nl2dsl_read"]["indices"]
     assert [p["names"] for p in privileges] == [["cic-ids2017*"]]
     assert set(privileges[0]["privileges"]) == {"read", "view_index_metadata"}

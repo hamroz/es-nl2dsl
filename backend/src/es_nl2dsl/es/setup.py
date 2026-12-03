@@ -40,9 +40,11 @@ async def ensure_setup(
     actions: list[str] = []
 
     role_verb = "updated" if await _role_exists(es_admin) else "created"
+    # put_role replaces the whole role, so a re-run also removes privileges dropped here.
+    # No cluster privileges: the API and benchmark only read the configured indices.
     await es_admin.security.put_role(
         name=READER_ROLE,
-        cluster=["monitor"],
+        cluster=[],
         indices=[
             {
                 "names": [f"{c.name}*" for c in configs],

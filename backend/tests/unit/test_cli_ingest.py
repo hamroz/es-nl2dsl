@@ -195,3 +195,25 @@ def test_admin_commands_exit_2_without_password(
     assert result.exit_code == 2
     assert "ES_ADMIN_PASSWORD is not set" in result.output
     assert "Traceback" not in result.output
+
+
+def test_setup_without_reader_password_is_one_line_exit_2(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("ES_ADMIN_PASSWORD", "a")
+    monkeypatch.delenv("ES_READER_PASSWORD", raising=False)
+    monkeypatch.setitem(Settings.model_config, "env_file", tmp_path / "none.env")
+    main.get_settings.cache_clear()
+    try:
+        result = runner.invoke(app, ["setup"])
+    finally:
+        main.get_settings.cache_clear()
+    assert result.exit_code == 2
+    assert "invalid settings (ES_READER_PASSWORD)" in result.output
+    assert "Traceback" not in result.output
+
+
+def test_setup_help_mentions_index_template() -> None:
+    result = runner.invoke(app, ["setup", "--help"])
+    plain = " ".join(re.sub(r"\x1b\[[0-9;]*m", "", result.output).split())  # help wraps
+    assert "index template" in plain
