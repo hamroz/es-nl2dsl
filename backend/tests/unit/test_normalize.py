@@ -47,3 +47,28 @@ def test_normalize_different_queries_differ() -> None:
     assert normalize(a) != normalize(b)
     assert normalize(a) != normalize(c)
     assert normalize({"terms": {"p": [1, 2]}}) != normalize({"term": {"p": 1}})
+
+
+def _r(**bounds: object) -> dict[str, object]:
+    return {"range": {"@timestamp": bounds}}
+
+
+def test_date_only_lte_gt_differ_from_midnight() -> None:
+    assert normalize(_r(lte="2017-07-05")) != normalize(_r(lte="2017-07-05T00:00:00Z"))
+    assert normalize(_r(gt="2017-07-05")) != normalize(_r(gt="2017-07-05T00:00:00Z"))
+
+
+def test_date_only_gte_lt_equal_midnight() -> None:
+    assert normalize(_r(gte="2017-07-05")) == normalize(_r(gte="2017-07-05T00:00:00Z"))
+    assert normalize(_r(lt="2017-07-05")) == normalize(_r(lt="2017-07-05T00:00:00Z"))
+
+
+def test_time_zone_or_format_leaves_bounds_untouched() -> None:
+    a = _r(gte="2017-07-05T03:00:00+03:00", time_zone="+03:00")
+    assert normalize(a) == a
+    b = _r(gte="20170705", format="basic_date")
+    assert normalize(b) == b
+
+
+def test_numeric_string_not_treated_as_date() -> None:
+    assert normalize(_r(gte="20170705")) == _r(gte="20170705")

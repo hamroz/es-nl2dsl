@@ -3,18 +3,27 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import UTC, datetime
 from typing import Any
 
 _BOUNDS = ("gte", "gt", "lte", "lt")
+_BARE_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+_DATETIME = re.compile(r"\d{4}-\d{2}-\d{2}T[\d:.]+(Z|[+-]\d{2}:?\d{2})?")
 
 
-def _norm_bound(v: Any) -> Any:
+def _norm_bound(op: str, v: Any) -> Any:
     if isinstance(v, bool):
         return v
     if isinstance(v, int | float):
         return float(v)
     if isinstance(v, str):
+        # ES rounds a bare date up to end of day for gt/lte, so it is not midnight there
+        if _BARE_DATE.fullmatch(v):
+            if op not in ("gte", "lt"):
+                return v
+        elif not _DATETIME.fullmatch(v):
+            return v  # date math, numeric strings, anything else
         try:
             dt = datetime.fromisoformat(v.replace("Z", "+00:00"))
         except ValueError:
@@ -75,7 +84,9 @@ def _norm_clause(c: dict[str, Any]) -> dict[str, Any]:
     if "range" in c and len(c) == 1:
         return {
             "range": {
-                field: {k: _norm_bound(v) if k in _BOUNDS else v for k, v in spec.items()}
+                field: spec
+                if "time_zone" in spec or "format" in spec
+                else {k: _norm_bound(k, v) if k in _BOUNDS else v for k, v in spec.items()}
                 for field, spec in c["range"].items()
             }
         }

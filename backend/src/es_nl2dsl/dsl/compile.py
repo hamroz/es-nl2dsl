@@ -43,7 +43,7 @@ def _clause(c: Clause) -> dict[str, Any]:
             return {"bool": _bool_body(c)}
 
 
-def _bool_body(b: BoolOuter | BoolInner) -> dict[str, Any]:
+def _bool_body(b: BoolOuter | BoolInner, extra_filter: bool = False) -> dict[str, Any]:
     body: dict[str, Any] = {}
     for key in ("filter", "should", "must_not"):
         clauses: list[Clause] = getattr(b, key)
@@ -51,13 +51,20 @@ def _bool_body(b: BoolOuter | BoolInner) -> dict[str, Any]:
             body[key] = [_clause(c) for c in clauses]
     if b.minimum_should_match is not None:
         body["minimum_should_match"] = b.minimum_should_match
+    elif "should" in body and (extra_filter or "filter" in body or "must_not" in body):
+        # ES defaults minimum_should_match to 0 once a filter/must_not is present;
+        # keep the should-only meaning (at least one) explicit.
+        body["minimum_should_match"] = 1
     return body
 
 
 def to_es(q: GeneratedQuery, cfg: IndexConfig, default_size: int = 20) -> dict[str, Any]:
     if q.abstain:
         raise ValueError("abstained queries are never compiled")
-    body = _bool_body(q.where)
+    has_time = q.time_range is not None and (
+        q.time_range.gte is not None or q.time_range.lte is not None
+    )
+    body = _bool_body(q.where, extra_filter=has_time)
     if q.time_range is not None:
         bounds: dict[str, str] = {}
         if q.time_range.gte is not None:

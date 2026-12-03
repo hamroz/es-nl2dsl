@@ -201,3 +201,59 @@ def test_naive_datetime_rejected() -> None:
 def test_terms_bounds() -> None:
     with pytest.raises(ValidationError):
         make(where=where(filter=[{"kind": "terms", "field": "a", "values": []}]))
+
+
+def test_should_only_with_time_range_keeps_minimum(cfg: IndexConfig) -> None:
+    q = make(
+        time_range=TimeRange(gte=datetime(2017, 7, 5, tzinfo=UTC), lte=None),
+        where=where(
+            should=[
+                {"kind": "term", "field": "dst_port", "value": 22},
+                {"kind": "term", "field": "dst_port", "value": 23},
+            ]
+        ),
+    )
+    assert to_es(q, cfg) == {
+        "query": {
+            "bool": {
+                "should": [{"term": {"dst_port": 22}}, {"term": {"dst_port": 23}}],
+                "filter": [{"range": {"@timestamp": {"gte": "2017-07-05T00:00:00Z"}}}],
+                "minimum_should_match": 1,
+            }
+        },
+        "size": 20,
+    }
+
+
+def test_should_only_without_filter_has_no_minimum(cfg: IndexConfig) -> None:
+    q = make(where=where(should=[{"kind": "term", "field": "a", "value": 1}]))
+    assert to_es(q, cfg)["query"] == {"bool": {"should": [{"term": {"a": 1}}]}}
+
+
+def test_bool_inner_filter_plus_should_gets_minimum(cfg: IndexConfig) -> None:
+    q = make(
+        where=where(
+            filter=[
+                {
+                    "kind": "bool",
+                    "filter": [{"kind": "term", "field": "a", "value": 1}],
+                    "should": [{"kind": "term", "field": "b", "value": 2}],
+                    "must_not": [],
+                    "minimum_should_match": None,
+                }
+            ]
+        )
+    )
+    assert to_es(q, cfg)["query"] == {
+        "bool": {
+            "filter": [
+                {
+                    "bool": {
+                        "filter": [{"term": {"a": 1}}],
+                        "should": [{"term": {"b": 2}}],
+                        "minimum_should_match": 1,
+                    }
+                }
+            ]
+        }
+    }
