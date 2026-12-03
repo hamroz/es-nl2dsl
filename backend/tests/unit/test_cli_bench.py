@@ -115,7 +115,22 @@ def test_bench_run_exits_0_when_items_fail(tmp_path: Path, monkeypatch: pytest.M
     out_dir: Path = seen["out_dir"]
     assert out_dir.parent == tmp_path / "bench" / "results"
     assert out_dir.name == cfg.run_id and cfg.run_id.endswith("Z-abc1234")
-    assert "1 item(s), 1 not ok" in res.output
+    assert "1 item(s), 1 not ok, 0 scoring error(s)" in res.output
+
+
+@pytest.mark.usefixtures("test_settings")
+def test_bench_run_refuses_existing_run_dir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def fake_run(cfg: RunConfig, items: list[Any], out_dir: Path) -> list[ItemResult]:
+        raise FileExistsError(17, "File exists", str(out_dir))
+
+    monkeypatch.setattr(main, "_bench_run", fake_run)
+    res = runner.invoke(
+        app, ["bench", "run", "--questions", str(_questions(tmp_path)), "--models", "deepseek"]
+    )
+    assert res.exit_code == 2
+    assert "run directory already exists" in res.output
 
 
 def test_bench_check_exits_1_on_failure(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

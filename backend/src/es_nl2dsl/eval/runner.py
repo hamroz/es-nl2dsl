@@ -10,7 +10,7 @@ Scoring rules (failures score 0 and are never dropped):
   ``structure_match`` False.
 - ``abstain_correct``: on an ``abstain`` item it is ``status == "abstained"``. On an
   ``answer`` item it is False when the model abstained (a wrong abstention) and None otherwise,
-  so an answer item only enters ``abstain_accuracy`` when the model wrongly abstained.
+  so it marks wrong abstentions; ``eval.report`` derives abstain precision and recall.
 - ``abstain`` items have ``scores=None`` and ``structure_match=None``: they are left out of the
   F1/Jaccard/structure means and counted only in the abstain metrics.
 
@@ -147,10 +147,12 @@ async def run_benchmark(
 
     Writes ``config.json`` first, then appends one line to ``results.jsonl`` and writes
     ``raw/<model>/<item>.json`` after each item, so a crash leaves partial results on disk.
-    ``UnknownIndexError``/``UnknownModelError`` from the pipeline propagate (bad config).
+    ``out_dir`` must not exist yet (``FileExistsError``), so an earlier run is never
+    overwritten. ``UnknownIndexError``/``UnknownModelError`` from the pipeline propagate.
     """
     selected = select_split(items, cfg.split)
-    out_dir.mkdir(parents=True, exist_ok=True)
+    out_dir.parent.mkdir(parents=True, exist_ok=True)
+    out_dir.mkdir(exist_ok=False)
     (out_dir / "config.json").write_text(cfg.model_dump_json(indent=2) + "\n", encoding="utf-8")
     results_path = out_dir / "results.jsonl"
     results_path.write_text("", encoding="utf-8")

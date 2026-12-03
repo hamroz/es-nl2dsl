@@ -177,6 +177,17 @@ def fixture(
     _run_ingest([path], index)
 
 
+@contextmanager
+def _settings_required() -> Generator[None]:
+    """Turn invalid settings (e.g. a missing reader password) into exit code 2."""
+    try:
+        yield
+    except ValidationError as e:
+        names = ", ".join(str(err["loc"][0]).upper() for err in e.errors() if err["loc"])
+        typer.echo(f"error: invalid settings ({names}); check the .env file", err=True)
+        raise typer.Exit(code=2) from e
+
+
 async def _ask(question: str, index: str, model: str, size: int) -> GenerationResult:
     settings = get_settings()
     es = make_client(settings, "reader")
@@ -201,13 +212,10 @@ def ask(
     """Ask a question about an index. Exit code 0 for ok/abstained, 1 for blocked/failed."""
     setup_logging("WARNING")
     try:
-        result = asyncio.run(_ask(question, index, model, size))
+        with _settings_required():
+            result = asyncio.run(_ask(question, index, model, size))
     except (UnknownIndexError, UnknownModelError) as e:
         typer.echo(f"error: {e.args[0]}", err=True)
-        raise typer.Exit(code=2) from e
-    except ValidationError as e:  # invalid settings, e.g. missing ES passwords
-        names = ", ".join(str(err["loc"][0]).upper() for err in e.errors() if err["loc"])
-        typer.echo(f"error: invalid settings ({names}); check the .env file", err=True)
         raise typer.Exit(code=2) from e
     if json_output:
         typer.echo(result.model_dump_json(indent=2))
@@ -227,17 +235,6 @@ def _load_or_exit(path: Path, code: int) -> list[BenchItem]:
     except DatasetError as e:
         typer.echo(f"error: {e}", err=True)
         raise typer.Exit(code=code) from e
-
-
-@contextmanager
-def _settings_required() -> Generator[None]:
-    """Turn invalid settings (e.g. a missing reader password) into exit code 2."""
-    try:
-        yield
-    except ValidationError as e:
-        names = ", ".join(str(err["loc"][0]).upper() for err in e.errors() if err["loc"])
-        typer.echo(f"error: invalid settings ({names}); check the .env file", err=True)
-        raise typer.Exit(code=2) from e
 
 
 async def _bench_check(items: list[BenchItem]) -> list[CheckRow]:
@@ -336,10 +333,18 @@ def bench_run(
         started_at=started,
         model_configs=[registry[m] for m in model_ids],
     )
-    results = asyncio.run(_bench_run(cfg, items, target))
+    try:
+        results = asyncio.run(_bench_run(cfg, items, target))
+    except FileExistsError as e:
+        typer.echo(f"error: run directory already exists: {e.filename}", err=True)
+        raise typer.Exit(code=2) from e
     not_ok = sum(r.status != "ok" for r in results)
+    scoring_errors = sum(r.scoring_error is not None for r in results)
     typer.echo(f"{target}")
-    typer.echo(f"{len(results)} item(s), {not_ok} not ok (abstain items included)")
+    typer.echo(
+        f"{len(results)} item(s), {not_ok} not ok, {scoring_errors} scoring error(s) "
+        "(abstain items included; an over-limit prediction counts as valid but scores 0)"
+    )
 
 
 @bench_app.command("report")

@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from es_nl2dsl.eval.metrics import SetScores, percentile, set_scores
-from es_nl2dsl.eval.report import summarize, update_readme_table
+from es_nl2dsl.eval.report import render_table, summarize, update_readme_table
 from es_nl2dsl.eval.runner import ItemResult
 
 
@@ -62,6 +62,7 @@ def _r(
     latency: float = 100.0,
     cost: float | None = None,
     model: str = "m",
+    scoring_error: str | None = None,
 ) -> ItemResult:
     scores = (
         None
@@ -84,6 +85,7 @@ def _r(
             "completion_tokens": None,
             "cost_usd": cost,
             "provider": None,
+            "scoring_error": scoring_error,
         }
     )
 
@@ -113,8 +115,7 @@ def test_summary_abstain_items_excluded_from_means_but_counted() -> None:
     assert s["n_abstain"] == 1
     assert s["f1"] == 0.5  # the abstain item is not in the mean
     assert s["valid_rate"] == 0.5  # answer items only
-    # abstain_correct is set for the abstain item (True) and the wrong abstain (False)
-    assert s["abstain_accuracy"] == 0.5
+    assert "abstain_accuracy" not in s
     assert s["abstain_recall"] == 1.0
     assert s["abstain_precision"] == 0.5
 
@@ -135,7 +136,34 @@ def test_summary_latency_and_cost() -> None:
 def test_summary_cost_none_when_never_reported() -> None:
     s = summarize([_r("a"), _r("b")])["m"]
     assert s["total_cost_usd"] is None
-    assert s["abstain_accuracy"] is None
+    assert s["abstain_precision"] is None  # no predicted abstentions
+    assert s["abstain_recall"] is None  # no abstain items
+
+
+def test_summary_counts_scoring_errors() -> None:
+    results = [_r("a"), _r("b", f1=0.0, structure=False, scoring_error="exceed limit")]
+    s = summarize(results)["m"]
+    assert s["n_scoring_errors"] == 1
+    assert s["valid_rate"] == 1.0  # an over-limit prediction is valid but scores 0
+    assert s["f1"] == 0.5
+
+
+def test_render_table_shows_abstain_precision_recall_and_na() -> None:
+    table = render_table(summarize([_r("a"), _r("b")]))
+    header = table.splitlines()[0]
+    assert "abstain P" in header and "abstain R" in header and "scoring errors" in header
+    assert "acc." not in header
+    row = table.splitlines()[2].split("|")
+    cols = [c.strip() for c in header.split("|")]
+    assert row[cols.index("abstain P")].strip() == "n/a"
+    assert row[cols.index("abstain R")].strip() == "n/a"
+    defined = render_table(
+        summarize([_r("x", status="abstained", f1=None, expected="abstain", structure=None,
+                      abstain_correct=True)])
+    )  # fmt: skip
+    drow = defined.splitlines()[2].split("|")
+    assert drow[cols.index("abstain P")].strip() == "100.0%"
+    assert drow[cols.index("abstain R")].strip() == "100.0%"
 
 
 def test_summary_is_per_model() -> None:

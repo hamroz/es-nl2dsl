@@ -7,8 +7,10 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
 
+import pytest
 from _gen_support import cic_cfg, ir_dict, profile, settings
 from elasticsearch import AsyncElasticsearch
+from elasticsearch import ConnectionError as ESConnectionError
 
 from es_nl2dsl.config import Settings
 from es_nl2dsl.dsl.compile import to_es
@@ -229,12 +231,29 @@ async def test_split_filter_and_gold_ids_cached_per_item(tmp_path: Path) -> None
     assert fetch.calls == 3  # gold once, prediction once per model
 
 
+async def test_existing_run_dir_is_never_reused(tmp_path: Path) -> None:
+    out = tmp_path / "run"
+    out.mkdir()
+    (out / "results.jsonl").write_text("earlier\n")
+    pipe = StubPipeline({"q1": _result("abstained")})
+    with pytest.raises(FileExistsError):
+        await run_benchmark(
+            _cfg(tmp_path), [_item("i1", "q1")], pipe, ES, out,
+            fetch_ids=StubFetch(cic_cfg(), set()),
+        )  # fmt: skip
+    assert (out / "results.jsonl").read_text() == "earlier\n"
+    assert pipe.calls == []
+
+
 class StubCount:
-    def __init__(self, counts: list[int]) -> None:
+    def __init__(self, counts: list[int | Exception]) -> None:
         self.counts = counts
 
     async def count(self, index: str, query: dict[str, Any]) -> dict[str, int]:
-        return {"count": self.counts.pop(0)}
+        c = self.counts.pop(0)
+        if isinstance(c, Exception):
+            raise c
+        return {"count": c}
 
 
 class StubProfiles:
@@ -263,3 +282,10 @@ async def test_check_items_reports_validity_and_hit_bounds() -> None:
     assert not by_id["bad"].passed and "fields_known" in by_id["bad"].detail
     assert by_id["bad"].hits is None
     assert by_id["abst"].passed and by_id["abst"].hits is None
+
+
+async def test_check_items_reports_es_errors_as_failed_rows() -> None:
+    es = cast(AsyncElasticsearch, StubCount([ESConnectionError("connection refused"), 5]))
+    rows = await check_items([_item("down", "q"), _item("up", "q")], es, StubProfiles(), settings())
+    assert [(r.item_id, r.passed, r.hits) for r in rows] == [("down", False, None), ("up", True, 5)]
+    assert rows[0].detail.startswith("elasticsearch error: ConnectionError")
