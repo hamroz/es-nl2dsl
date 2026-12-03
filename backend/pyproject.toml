@@ -1,0 +1,52 @@
+[project]
+name = "es-nl2dsl"
+version = "0.1.0"
+description = "Natural-language security questions to validated Elasticsearch queries."
+license = "MIT"
+authors = [{ name = "Hamroz Gavharov" }]
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi",
+    "uvicorn[standard]",
+    "pydantic",
+    "pydantic-settings",
+    "typer",
+    "rich",
+    "httpx",
+    "elasticsearch[async]>=9.5,<9.6",
+    "pyyaml",
+]
+
+[project.scripts]
+es-nl2dsl = "es_nl2dsl.cli.main:app"
+
+[dependency-groups]
+dev = [
+    "pytest",
+    "pytest-asyncio",
+    "respx",
+    "testcontainers",
+    "ruff",
+    "pyright",
+    "types-pyyaml",
+    "httpx2>=2.17.0",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.12,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+markers = ["integration: needs Docker (Elasticsearch testcontainer)"]
+addopts = "-m 'not integration'"
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]
+
+[tool.pyright]
+typeCheckingMode = "strict"
+include = ["src", "tests"]
