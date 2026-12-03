@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from elasticsearch import AsyncElasticsearch
@@ -9,6 +10,8 @@ from pydantic import BaseModel
 
 from es_nl2dsl.guardrails.policy import Check
 from es_nl2dsl.indices import PolicyConfig
+
+logger = logging.getLogger(__name__)
 
 _PAGE_SIZE = 1000
 
@@ -103,12 +106,16 @@ async def fetch_all_ids(
                 track_total_hits=False,
                 search_after=search_after,
             )
+            pit_id = resp.get("pit_id", pit_id)  # ES may rotate the PIT id between requests
             page = resp["hits"]["hits"]
             ids.update(h["_id"] for h in page)
             if len(page) < _PAGE_SIZE:
                 break
             search_after = page[-1]["sort"]
-            pit_id = resp.get("pit_id", pit_id)
     finally:
-        await es.close_point_in_time(id=pit_id)
+        try:
+            await es.close_point_in_time(id=pit_id)
+        except Exception:
+            # never mask an exception raised while paging
+            logger.warning("failed to close point-in-time", exc_info=True)
     return ids
