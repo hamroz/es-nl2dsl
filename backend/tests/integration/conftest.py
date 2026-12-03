@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import AsyncIterator, Iterator
+from pathlib import Path
 
 import httpx
 import pytest
@@ -14,6 +15,7 @@ from es_nl2dsl.config import Settings
 from es_nl2dsl.es.client import make_client
 from es_nl2dsl.es.setup import ensure_setup
 from es_nl2dsl.indices import IndexConfig, list_index_configs
+from es_nl2dsl.ingest.cic import ingest_csv
 
 ES_IMAGE = "docker.elastic.co/elasticsearch/elasticsearch:9.5.7"
 ADMIN_PASSWORD = "test-admin-pw"
@@ -83,3 +85,16 @@ async def es_reader(
     client = make_client(settings, "reader")
     yield client
     await client.close()
+
+
+CIC_FIXTURE = Path(__file__).resolve().parents[3] / "data" / "fixtures" / "cic_fixture.csv"
+
+
+@pytest_asyncio.fixture
+async def cic_index(es_admin: AsyncElasticsearch, es_reader: AsyncElasticsearch) -> str:
+    """Fresh `cic-ids2017` index holding the 3000-row fixture (ingested as admin)."""
+    name = "cic-ids2017"
+    await es_admin.indices.delete(index=name, ignore_unavailable=True)
+    await ingest_csv(es_admin, [CIC_FIXTURE], name)
+    await es_admin.indices.refresh(index=name)
+    return name

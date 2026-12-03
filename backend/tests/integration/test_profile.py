@@ -1,28 +1,20 @@
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 from elasticsearch import AsyncElasticsearch
 
 from es_nl2dsl.indices import IndexConfig
-from es_nl2dsl.ingest.cic import ingest_csv
 from es_nl2dsl.schema.profile import build_profile
 
 pytestmark = pytest.mark.integration
 
-FIXTURE = Path(__file__).resolve().parents[3] / "data" / "fixtures" / "cic_fixture.csv"
-
 
 async def test_build_profile_on_fixture(
-    es_admin: AsyncElasticsearch,
     es_reader: AsyncElasticsearch,
     configs: list[IndexConfig],
+    cic_index: str,
 ) -> None:
-    cfg = next(c for c in configs if c.name == "cic-ids2017")
-    await es_admin.indices.delete(index=cfg.name, ignore_unavailable=True)
-    await ingest_csv(es_admin, [FIXTURE], cfg.name)
-    await es_admin.indices.refresh(index=cfg.name)
+    cfg = next(c for c in configs if c.name == cic_index)
 
     profile = await build_profile(es_reader, cfg)
 
