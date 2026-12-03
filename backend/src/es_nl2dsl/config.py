@@ -9,6 +9,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 # Repo layout: <repo>/backend/src/es_nl2dsl/config.py
 _BACKEND_DIR = Path(__file__).resolve().parents[2]
 _REPO_DIR = _BACKEND_DIR.parent
+REPO_DIR = _REPO_DIR
+README_PATH = _REPO_DIR / "README.md"
 
 
 class Settings(BaseSettings):

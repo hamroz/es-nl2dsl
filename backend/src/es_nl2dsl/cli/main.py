@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Generator
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Annotated
@@ -11,21 +12,27 @@ import typer
 from elasticsearch import AsyncElasticsearch
 from pydantic import ValidationError
 from rich.console import Console
+from rich.table import Table
 
 from es_nl2dsl import __version__
 from es_nl2dsl.cli.render import render_result
-from es_nl2dsl.config import get_settings, resolve_data_dir
+from es_nl2dsl.config import README_PATH, REPO_DIR, get_settings, resolve_data_dir
 from es_nl2dsl.es.client import MissingAdminPasswordError, make_client
 from es_nl2dsl.es.setup import CIC_TEMPLATE, ensure_setup
+from es_nl2dsl.eval.check import CheckRow, check_items
+from es_nl2dsl.eval.dataset import BenchItem, DatasetError, SplitChoice, load_items, select_split
+from es_nl2dsl.eval.report import read_run, summarize, update_readme_table, write_report
+from es_nl2dsl.eval.runner import ItemResult, RunConfig, git_short_sha, run_benchmark
 from es_nl2dsl.generation.pipeline import (
     GenerationResult,
     Pipeline,
     UnknownIndexError,
     UnknownModelError,
 )
-from es_nl2dsl.indices import list_index_configs
+from es_nl2dsl.indices import list_index_configs, load_index_config
 from es_nl2dsl.ingest.cic import IngestStats, MalformedRowError, ingest_csv
 from es_nl2dsl.ingest.fixture import generate_fixture
+from es_nl2dsl.llm.models import load_models
 from es_nl2dsl.llm.openai_compat import aclose_clients
 from es_nl2dsl.logging import setup_logging
 from es_nl2dsl.schema.profile import ProfileCache
@@ -208,6 +215,157 @@ def ask(
         render_result(result, Console())
     if result.status in ("blocked", "failed"):
         raise typer.Exit(code=1)
+
+
+bench_app = typer.Typer(help="Check questions, run models, write reports.", no_args_is_help=True)
+app.add_typer(bench_app, name="bench")
+
+
+def _load_or_exit(path: Path, code: int) -> list[BenchItem]:
+    try:
+        return load_items(path)
+    except DatasetError as e:
+        typer.echo(f"error: {e}", err=True)
+        raise typer.Exit(code=code) from e
+
+
+@contextmanager
+def _settings_required() -> Generator[None]:
+    """Turn invalid settings (e.g. a missing reader password) into exit code 2."""
+    try:
+        yield
+    except ValidationError as e:
+        names = ", ".join(str(err["loc"][0]).upper() for err in e.errors() if err["loc"])
+        typer.echo(f"error: invalid settings ({names}); check the .env file", err=True)
+        raise typer.Exit(code=2) from e
+
+
+async def _bench_check(items: list[BenchItem]) -> list[CheckRow]:
+    settings = get_settings()
+    es = make_client(settings, "reader")
+    try:
+        return await check_items(items, es, ProfileCache(es), settings)
+    finally:
+        await es.close()
+
+
+@bench_app.command("check")
+def bench_check(
+    questions: Annotated[Path, typer.Argument(exists=True, dir_okay=False)],
+) -> None:
+    """Check every gold query: passes policy and matches 1-10,000 documents. Exit 1 if not."""
+    setup_logging("WARNING")
+    items = _load_or_exit(questions, code=1)
+    with _settings_required():
+        rows = asyncio.run(_bench_check(items))
+    table = Table("id", "outcome", "hits", "result", "detail")
+    for r in rows:
+        hits = "-" if r.hits is None else f"{r.hits:,}"
+        result = "[green]pass[/green]" if r.passed else "[red]FAIL[/red]"
+        table.add_row(r.item_id, r.expected_outcome, hits, result, r.detail)
+    Console().print(table)
+    passed = sum(r.passed for r in rows)
+    typer.echo(f"{passed}/{len(rows)} passed")
+    if passed < len(rows):
+        raise typer.Exit(code=1)
+
+
+async def _bench_run(cfg: RunConfig, items: list[BenchItem], out_dir: Path) -> list[ItemResult]:
+    settings = get_settings()
+    es = make_client(settings, "reader")
+    try:
+        pipeline = Pipeline(es, ProfileCache(es), settings)
+        return await run_benchmark(cfg, items, pipeline, es, out_dir)
+    finally:
+        await es.close()
+        await aclose_clients()
+
+
+def _display_path(path: Path) -> str:
+    """Repo-relative when inside the repo (stable across machines), else absolute."""
+    resolved = path.resolve()
+    try:
+        return resolved.relative_to(REPO_DIR).as_posix()
+    except ValueError:
+        return resolved.as_posix()
+
+
+@bench_app.command("run")
+def bench_run(
+    questions: Annotated[Path, typer.Option(exists=True, dir_okay=False)],
+    models: Annotated[
+        list[str], typer.Option(help="Model id(s); repeat the option or separate with commas.")
+    ],
+    split: Annotated[SplitChoice, typer.Option()] = "all",
+    out_dir: Annotated[
+        Path | None, typer.Option(help="Parent directory (default: benchmark/results).")
+    ] = None,
+) -> None:
+    """Run the benchmark. Item failures are results, not errors: exit 0 unless misconfigured."""
+    setup_logging()
+    items = _load_or_exit(questions, code=2)
+    selected = select_split(items, split)
+    if not selected:
+        typer.echo(f"error: no items in split {split!r}", err=True)
+        raise typer.Exit(code=2)
+    model_ids = [m.strip() for opt in models for m in opt.split(",") if m.strip()]
+    with _settings_required():
+        settings = get_settings()
+    registry = {m.id: m for m in load_models(settings)}
+    unknown = [m for m in model_ids if m not in registry]
+    if unknown or not model_ids:
+        typer.echo(f"error: unknown model: {', '.join(unknown) or '(none given)'}", err=True)
+        raise typer.Exit(code=2)
+    for index in dict.fromkeys(i.index for i in selected):
+        try:
+            load_index_config(index, settings)
+        except KeyError as e:
+            typer.echo(f"error: unknown index: {index}", err=True)
+            raise typer.Exit(code=2) from e
+
+    started = datetime.now(UTC)
+    sha = git_short_sha()
+    run_id = f"{started:%Y%m%dT%H%M%SZ}-{sha}"
+    target = (out_dir or settings.benchmark_dir / "results") / run_id
+    cfg = RunConfig(
+        run_id=run_id,
+        models=model_ids,
+        split=split,
+        questions_file=_display_path(questions),
+        git_sha=sha,
+        started_at=started,
+        model_configs=[registry[m] for m in model_ids],
+    )
+    results = asyncio.run(_bench_run(cfg, items, target))
+    not_ok = sum(r.status != "ok" for r in results)
+    typer.echo(f"{target}")
+    typer.echo(f"{len(results)} item(s), {not_ok} not ok (abstain items included)")
+
+
+@bench_app.command("report")
+def bench_report(
+    run_dir: Annotated[Path, typer.Argument(exists=True, file_okay=False)],
+    update_readme: Annotated[
+        bool, typer.Option("--update-readme", help="Replace the README results table.")
+    ] = False,
+    readme: Annotated[Path, typer.Option(dir_okay=False)] = README_PATH,
+    caption: Annotated[str | None, typer.Option(help="Text shown above the table.")] = None,
+) -> None:
+    """Write summary.json and summary.md for a run (and optionally the README table)."""
+    try:
+        cfg, results = read_run(run_dir)
+    except FileNotFoundError as e:
+        typer.echo(f"error: not a benchmark run directory: {e.filename}", err=True)
+        raise typer.Exit(code=2) from e
+    path = write_report(run_dir)
+    typer.echo(path.read_text(encoding="utf-8"))
+    if update_readme:
+        try:
+            update_readme_table(readme, summarize(results), cfg.run_id, caption)
+        except ValueError as e:
+            typer.echo(f"error: {e}", err=True)
+            raise typer.Exit(code=1) from e
+        typer.echo(f"updated {readme}")
 
 
 @app.command()

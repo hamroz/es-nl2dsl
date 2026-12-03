@@ -124,6 +124,10 @@ class Pipeline:
         self._llm_factory = llm_factory
         self._executor = executor
 
+    @property
+    def settings(self) -> Settings:
+        return self._settings
+
     async def run(
         self,
         question: str,
