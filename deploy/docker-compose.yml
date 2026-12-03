@@ -37,11 +37,29 @@ services:
       ES_URL: http://elasticsearch:9200
       DATA_DIR: /data
       BENCHMARK_DIR: /benchmark
+      # The API only uses the reader user; keep the admin password out of this container.
+      ES_ADMIN_PASSWORD: ""
     ports:
       - "127.0.0.1:8000:8000"
     volumes:
       - ../data:/data:ro
       - ../benchmark:/benchmark
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+
+  # One-off admin tasks (ingest). Not started by `make up`:
+  #   docker compose --profile tools run --rm tools es-nl2dsl ingest fixture
+  tools:
+    profiles: ["tools"]
+    build: ../backend
+    image: es-nl2dsl-api
+    env_file: ../.env
+    environment:
+      ES_URL: http://elasticsearch:9200
+      DATA_DIR: /data
+    volumes:
+      - ../data:/data:ro
     depends_on:
       setup:
         condition: service_completed_successfully

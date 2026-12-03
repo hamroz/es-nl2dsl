@@ -165,7 +165,7 @@ def test_ask_invalid_settings_is_one_line_exit_2(
     finally:
         main.get_settings.cache_clear()
     assert out.exit_code == 2
-    assert "invalid settings" in out.output and "ES_ADMIN_PASSWORD" in out.output
+    assert "invalid settings" in out.output and "ES_READER_PASSWORD" in out.output
     assert ("Traceback" not in out.output and out.exception is None) or isinstance(
         out.exception, SystemExit
     )

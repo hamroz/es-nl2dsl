@@ -17,4 +17,4 @@ down:
 
 # Load the ~3000-row synthetic fixture; refuses a non-empty cic-ids2017 index.
 fixture:
-	docker compose -f deploy/docker-compose.yml --env-file .env run --rm api es-nl2dsl ingest fixture
+	docker compose -f deploy/docker-compose.yml --env-file .env --profile tools run --rm tools es-nl2dsl ingest fixture

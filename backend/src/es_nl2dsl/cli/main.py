@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Generator
+from contextlib import contextmanager
 from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Annotated
@@ -13,7 +15,7 @@ from rich.console import Console
 from es_nl2dsl import __version__
 from es_nl2dsl.cli.render import render_result
 from es_nl2dsl.config import get_settings, resolve_data_dir
-from es_nl2dsl.es.client import make_client
+from es_nl2dsl.es.client import MissingAdminPasswordError, make_client
 from es_nl2dsl.es.setup import CIC_TEMPLATE, ensure_setup
 from es_nl2dsl.generation.pipeline import (
     GenerationResult,
@@ -46,11 +48,23 @@ async def _setup() -> list[str]:
         await es.close()
 
 
+@contextmanager
+def _admin_required() -> Generator[None]:
+    """Turn a missing admin password into a one-line message and exit code 2."""
+    try:
+        yield
+    except MissingAdminPasswordError as e:
+        typer.echo(f"error: {e}", err=True)
+        raise typer.Exit(code=2) from e
+
+
 @app.command()
 def setup() -> None:
     """Create or update the read-only Elasticsearch role and user."""
     setup_logging()
-    for line in asyncio.run(_setup()):
+    with _admin_required():
+        lines = asyncio.run(_setup())
+    for line in lines:
         typer.echo(line)
 
 
@@ -79,7 +93,8 @@ def _report(stats: IngestStats) -> None:
 
 def _run_ingest(paths: list[Path], index: str) -> None:
     try:
-        stats = asyncio.run(_ingest(paths, index))
+        with _admin_required():
+            stats = asyncio.run(_ingest(paths, index))
     except MalformedRowError as e:
         typer.echo(f"error: {e}", err=True)
         raise typer.Exit(code=1) from e
@@ -136,13 +151,15 @@ def fixture(
         typer.echo(f"wrote {path}")
     if no_ingest:
         return
-    existing = asyncio.run(_doc_count(index))
+    with _admin_required():
+        existing = asyncio.run(_doc_count(index))
     if replace:
         if existing > 0 and not yes:
             typer.confirm(
                 f"Delete index {index} ({existing} documents) and load the fixture?", abort=True
             )
-        asyncio.run(_delete_index(index))
+        with _admin_required():
+            asyncio.run(_delete_index(index))
     elif existing > 0:
         typer.echo(
             f"error: Index {index} already has {existing} documents; refusing to mix fixture "

@@ -8,6 +8,8 @@ from typer.testing import CliRunner
 
 from es_nl2dsl.cli import main
 from es_nl2dsl.cli.main import app
+from es_nl2dsl.config import Settings
+from es_nl2dsl.es.client import MissingAdminPasswordError, make_client
 from es_nl2dsl.ingest.cic import IngestStats, MalformedRowError
 
 runner = CliRunner()
@@ -162,3 +164,34 @@ def test_fixture_help_lists_replace() -> None:
     plain = re.sub(r"\x1b\[[0-9;]*m", "", result.output)  # CI renders help with colour codes
     assert "--replace" in plain
     assert "--yes" in plain
+
+
+def _no_admin_settings() -> Settings:
+    return Settings(
+        es_admin_password="",  # pyright: ignore[reportArgumentType]
+        es_reader_password="r",  # pyright: ignore[reportArgumentType]
+    )
+
+
+def test_blank_admin_password_is_none() -> None:
+    assert _no_admin_settings().es_admin_password is None
+
+
+def test_admin_client_requires_password() -> None:
+    with pytest.raises(MissingAdminPasswordError, match="ES_ADMIN_PASSWORD"):
+        make_client(_no_admin_settings(), "admin")
+    make_client(_no_admin_settings(), "reader")  # the reader role still works
+
+
+@pytest.mark.parametrize(
+    "args",
+    [["setup"], ["ingest", "fixture"], ["ingest", "fixture", "--replace", "--yes"]],
+)
+def test_admin_commands_exit_2_without_password(
+    monkeypatch: pytest.MonkeyPatch, csv_file: Path, args: list[str]
+) -> None:
+    monkeypatch.setattr(main, "get_settings", _no_admin_settings)
+    result = runner.invoke(app, args)
+    assert result.exit_code == 2
+    assert "ES_ADMIN_PASSWORD is not set" in result.output
+    assert "Traceback" not in result.output

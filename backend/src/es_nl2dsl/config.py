@@ -16,7 +16,8 @@ class Settings(BaseSettings):
 
     es_url: str = "http://localhost:9200"
     es_admin_user: str = "elastic"
-    es_admin_password: SecretStr
+    # Only `setup` and `ingest` need it; the API container runs without it.
+    es_admin_password: SecretStr | None = None
     es_reader_user: str = "nl2dsl_reader"
     es_reader_password: SecretStr
     openrouter_api_key: SecretStr | None = None
@@ -28,10 +29,10 @@ class Settings(BaseSettings):
     enable_fake_model: bool = False
     cors_origins: list[str] = ["http://localhost:3000"]
 
-    @field_validator("openrouter_api_key")
+    @field_validator("openrouter_api_key", "es_admin_password")
     @classmethod
     def _empty_key_is_unset(cls, v: SecretStr | None) -> SecretStr | None:
-        # `.env.example` ships `OPENROUTER_API_KEY=`; treat blank as not set.
+        # `.env.example` ships `OPENROUTER_API_KEY=`; blank means not set (also the admin password).
         return None if v is not None and not v.get_secret_value().strip() else v
 
 

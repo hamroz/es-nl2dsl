@@ -15,6 +15,8 @@ make fixture             # load the synthetic fixture (about 3000 flows)
 # then open http://localhost:3000 and ask a question
 ```
 
+`make fixture` runs as the `tools` service, the only container besides `setup` that gets the Elasticsearch admin password; the API runs with the reader user only.
+
 API on `http://localhost:8000` (`/docs` for the OpenAPI UI). Everything binds to localhost only.
 To try it without an OpenRouter key, set `ENABLE_FAKE_MODEL=true` in `.env` (canned answers).
 
