@@ -7,6 +7,7 @@ from typing import Annotated
 
 import typer
 from elasticsearch import AsyncElasticsearch
+from pydantic import ValidationError
 from rich.console import Console
 
 from es_nl2dsl import __version__
@@ -14,7 +15,12 @@ from es_nl2dsl.cli.render import render_result
 from es_nl2dsl.config import get_settings, resolve_data_dir
 from es_nl2dsl.es.client import make_client
 from es_nl2dsl.es.setup import CIC_TEMPLATE, ensure_setup
-from es_nl2dsl.generation.pipeline import GenerationResult, Pipeline
+from es_nl2dsl.generation.pipeline import (
+    GenerationResult,
+    Pipeline,
+    UnknownIndexError,
+    UnknownModelError,
+)
 from es_nl2dsl.indices import list_index_configs
 from es_nl2dsl.ingest.cic import IngestStats, MalformedRowError, ingest_csv
 from es_nl2dsl.ingest.fixture import generate_fixture
@@ -133,8 +139,12 @@ def ask(
     setup_logging("WARNING")
     try:
         result = asyncio.run(_ask(question, index, model, size))
-    except KeyError as e:
+    except (UnknownIndexError, UnknownModelError) as e:
         typer.echo(f"error: {e.args[0]}", err=True)
+        raise typer.Exit(code=2) from e
+    except ValidationError as e:  # invalid settings, e.g. missing ES passwords
+        names = ", ".join(str(err["loc"][0]).upper() for err in e.errors() if err["loc"])
+        typer.echo(f"error: invalid settings ({names}); check the .env file", err=True)
         raise typer.Exit(code=2) from e
     if json_output:
         typer.echo(result.model_dump_json(indent=2))

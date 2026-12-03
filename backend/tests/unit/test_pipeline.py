@@ -5,11 +5,23 @@ from typing import Any, cast
 
 import pytest
 from _gen_support import empty_where, ir_json, profile, settings
-from elasticsearch import AsyncElasticsearch, ConnectionError, ConnectionTimeout, TransportError
+from elastic_transport import ApiResponseMeta, HttpHeaders, NodeConfig
+from elasticsearch import (
+    AsyncElasticsearch,
+    BadRequestError,
+    ConnectionError,
+    ConnectionTimeout,
+    TransportError,
+)
 
 from es_nl2dsl.config import Settings
 from es_nl2dsl.es.executor import ExecutionResult
-from es_nl2dsl.generation.pipeline import GenerationResult, Pipeline
+from es_nl2dsl.generation.pipeline import (
+    GenerationResult,
+    Pipeline,
+    UnknownIndexError,
+    UnknownModelError,
+)
 from es_nl2dsl.guardrails.policy import Check
 from es_nl2dsl.indices import IndexConfig, PolicyConfig
 from es_nl2dsl.llm.base import LLMClient, LLMError, LLMResponse
@@ -230,9 +242,25 @@ async def test_executor_block_is_blocked_at_execute() -> None:
     assert len(r.checks) == 9  # 8 policy checks + executor check
 
 
+def _bad_request() -> BadRequestError:
+    meta = ApiResponseMeta(
+        status=400,
+        http_version="1.1",
+        headers=HttpHeaders(),
+        duration=0.0,
+        node=NodeConfig("http", "localhost", 9200),
+    )
+    return BadRequestError("search_phase_execution_exception", meta, {"error": "bad"})
+
+
 @pytest.mark.parametrize(
     "error",
-    [ConnectionError("refused"), ConnectionTimeout("timed out"), TransportError("boom")],
+    [
+        ConnectionError("refused"),
+        ConnectionTimeout("timed out"),
+        TransportError("boom"),
+        _bad_request(),
+    ],
 )
 async def test_elasticsearch_errors_are_failed_execute(error: Exception) -> None:
     pipeline, _, _ = make_pipeline([ir_json()], executor=StubExecutor(error))
@@ -301,7 +329,7 @@ async def test_unknown_index_or_model_raises_key_error(
     index: str, model: str, message: str
 ) -> None:
     pipeline, ex, seen = make_pipeline([ir_json()])
-    with pytest.raises(KeyError) as exc:
+    with pytest.raises(UnknownIndexError if "index" in message else UnknownModelError) as exc:
         await pipeline.run(QUESTION, index, model)
     assert exc.value.args[0] == message
     assert ex.calls == [] and seen == []
@@ -317,3 +345,19 @@ def test_dumped_json_is_plain() -> None:
         )["status"]
         == "failed"
     )
+
+
+async def test_unexpected_exception_is_logged_and_returned_as_failed(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    pipeline, _, _ = make_pipeline([ir_json()], executor=StubExecutor(RuntimeError("kaboom")))
+    r = await pipeline.run(QUESTION, "cic-ids2017", "deepseek")
+    assert r.status == "failed" and r.stage is None
+    assert r.error == "internal error: RuntimeError: kaboom"
+    assert any(rec.exc_info and "kaboom" in str(rec.exc_info[1]) for rec in caplog.records)
+
+
+async def test_stray_key_error_is_not_reported_as_unknown_index() -> None:
+    pipeline, _, _ = make_pipeline([ir_json()], executor=StubExecutor(KeyError("oops")))
+    r = await pipeline.run(QUESTION, "cic-ids2017", "deepseek")  # must not raise
+    assert r.status == "failed" and r.error is not None and "KeyError" in r.error

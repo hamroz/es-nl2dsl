@@ -239,6 +239,31 @@ def test_get_llm_client_with_empty_key_raises(monkeypatch: pytest.MonkeyPatch) -
         get_llm_client(MODEL, s)
 
 
+def test_empty_key_is_normalised_to_none() -> None:
+    assert _settings(None).openrouter_api_key is None
+    s = Settings(  # pyright: ignore[reportCallIssue]
+        _env_file=None,  # pyright: ignore[reportCallIssue]
+        es_admin_password="a",  # pyright: ignore[reportArgumentType]
+        es_reader_password="r",  # pyright: ignore[reportArgumentType]
+        openrouter_api_key=SecretStr("  "),
+    )
+    assert s.openrouter_api_key is None
+
+
+def test_smoke_with_empty_key_exits_nonzero_cleanly(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("OPENROUTER_API_KEY", "")
+    s = Settings(  # pyright: ignore[reportCallIssue]
+        _env_file=None,  # pyright: ignore[reportCallIssue]
+        es_admin_password="a",  # pyright: ignore[reportArgumentType]
+        es_reader_password="r",  # pyright: ignore[reportArgumentType]
+    )
+    code = main(["--smoke"], settings=s)
+    err = capsys.readouterr().err
+    assert code != 0 and "OPENROUTER_API_KEY is not set" in err and "Traceback" not in err
+
+
 def test_smoke_without_key_exits_nonzero_cleanly(capsys: pytest.CaptureFixture[str]) -> None:
     code = main(["--smoke"], settings=_settings(None))
     err = capsys.readouterr().err

@@ -6,6 +6,7 @@ import json
 
 from rich.console import Console
 from rich.table import Table
+from rich.text import Text
 
 from es_nl2dsl.generation.pipeline import GenerationResult
 
@@ -33,7 +34,11 @@ def render_result(result: GenerationResult, console: Console) -> None:
     if result.checks:
         table = Table("check", "result", "detail", title="Checks")
         for c in result.checks:
-            table.add_row(c.name, "[green]pass[/]" if c.passed else "[red]FAIL[/]", c.detail)
+            table.add_row(
+                Text(c.name),
+                Text("pass", style="green") if c.passed else Text("FAIL", style="red"),
+                Text(c.detail),
+            )
         console.print(table)
 
     if result.es_query is not None:

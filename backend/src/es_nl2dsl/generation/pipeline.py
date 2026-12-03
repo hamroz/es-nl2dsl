@@ -37,6 +37,14 @@ Stage = Literal["llm", "parse", "policy", "execute"]
 _ERROR_MAX = 300
 
 
+class UnknownIndexError(KeyError):
+    """No config for the requested index."""
+
+
+class UnknownModelError(KeyError):
+    """The requested model id is not in the registry."""
+
+
 class Timings(BaseModel):
     llm_ms: float = 0.0
     validate_ms: float = 0.0
@@ -124,14 +132,36 @@ class Pipeline:
         execute: bool = True,
         size: int = 20,
     ) -> GenerationResult:
-        """Run the pipeline. Raises ``KeyError`` for an unknown index or model id only."""
+        """Run the pipeline. Raises only ``UnknownIndexError`` / ``UnknownModelError``."""
         try:
             cfg = load_index_config(index, self._settings)
         except KeyError as e:
-            raise KeyError(f"unknown index: {index}") from e
+            raise UnknownIndexError(f"unknown index: {index}") from e
         model = next((m for m in load_models(self._settings) if m.id == model_id), None)
         if model is None:
-            raise KeyError(f"unknown model: {model_id}")
+            raise UnknownModelError(f"unknown model: {model_id}")
+        try:
+            return await self._run(question, index, model_id, cfg, model, execute, size)
+        except Exception as e:  # last resort: a run must never crash the caller or a benchmark
+            logger.exception("unexpected error in generation pipeline")
+            return GenerationResult(
+                status="failed",
+                question=question,
+                index=index,
+                model_id=model_id,
+                error=_short(f"internal error: {type(e).__name__}: {e}"),
+            )
+
+    async def _run(
+        self,
+        question: str,
+        index: str,
+        model_id: str,
+        cfg: IndexConfig,
+        model: ModelConfig,
+        execute: bool,
+        size: int,
+    ) -> GenerationResult:
 
         started = time.perf_counter()
         timings = Timings()

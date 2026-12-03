@@ -3,7 +3,7 @@ from __future__ import annotations
 from functools import cache
 from pathlib import Path
 
-from pydantic import SecretStr
+from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Repo layout: <repo>/backend/src/es_nl2dsl/config.py
@@ -26,6 +26,12 @@ class Settings(BaseSettings):
     benchmark_dir: Path = _REPO_DIR / "benchmark"
     data_dir: Path = _REPO_DIR / "data"
     enable_fake_model: bool = False
+
+    @field_validator("openrouter_api_key")
+    @classmethod
+    def _empty_key_is_unset(cls, v: SecretStr | None) -> SecretStr | None:
+        # `.env.example` ships `OPENROUTER_API_KEY=`; treat blank as not set.
+        return None if v is not None and not v.get_secret_value().strip() else v
 
 
 class _DataDirSettings(BaseSettings):
