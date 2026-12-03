@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -158,5 +159,6 @@ def test_fixture_replace_yes_skips_prompt(monkeypatch: pytest.MonkeyPatch, tmp_p
 
 def test_fixture_help_lists_replace() -> None:
     result = runner.invoke(app, ["ingest", "fixture", "--help"])
-    assert "--replace" in result.output
-    assert "--yes" in result.output
+    plain = re.sub(r"\x1b\[[0-9;]*m", "", result.output)  # CI renders help with colour codes
+    assert "--replace" in plain
+    assert "--yes" in plain
